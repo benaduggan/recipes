@@ -1,7 +1,12 @@
 import { createOpenRouter } from '@openrouter/ai-sdk-provider'
 import { generateObject, streamText, type ModelMessage } from 'ai'
 import { z } from 'zod'
-import { getAiModel, getOpenRouterApiKey, getOpenRouterBaseUrl } from './env'
+import {
+  getAiModel,
+  getOpenRouterApiKey,
+  getOpenRouterBaseUrl,
+  getPublicBaseUrl,
+} from './env'
 import {
   AiExtractedRecipeSchema,
   type AiExtractedRecipe,
@@ -22,8 +27,8 @@ function getOpenRouterModel() {
     apiKey,
     ...(baseURL ? { baseURL } : {}),
     headers: {
-      'HTTP-Referer': 'https://recipes.digdug.dev',
-      'X-Title': 'Friends & Family Recipe Book',
+      'HTTP-Referer': getPublicBaseUrl() || 'https://github.com/benaduggan/recipes',
+      'X-Title': 'Family Table Recipe Book',
     },
   })
 

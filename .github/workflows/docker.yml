@@ -3,25 +3,68 @@ name: Build & Publish Docker Image
 on:
   push:
     branches: [main]
-    tags:
-      - 'v*.*.*'
   pull_request:
   workflow_dispatch:
+
+# Serialize pushes to main so same-day version increments (YYYY-MM-DD.N) never race
+concurrency:
+  group: docker-release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io
 
 jobs:
-  docker:
-    name: Build & Push GHCR Image
+  verify:
+    name: Typecheck, Test & Build
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Production build
+        run: npm run build
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run unit & integration tests
+        run: npm test
+
+  docker:
+    name: Build, Push GHCR & Tag Release
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+
+    steps:
+      - name: Checkout (with tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute CalVer release tag (YYYY-MM-DD.N)
+        id: version
+        if: github.event_name != 'pull_request'
+        run: |
+          git fetch --tags --force
+          TODAY=$(TZ=America/Denver date +%Y-%m-%d)
+          LAST_N=$(git tag -l "${TODAY}.*" | sed -En "s/^${TODAY}\.([0-9]+)$/\1/p" | sort -n | tail -n 1)
+          NEXT_N=$(( ${LAST_N:-0} + 1 ))
+          TAG="${TODAY}.${NEXT_N}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Computed release tag: ${TAG}"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -40,11 +83,9 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ github.repository }}
           tags: |
-            type=ref,event=branch
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=${{ steps.version.outputs.tag }},enable=${{ github.event_name != 'pull_request' }}
             type=sha,prefix=sha-
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=latest,enable=${{ github.event_name != 'pull_request' }}
 
       - name: Build and push image
         uses: docker/build-push-action@v6
@@ -56,3 +97,17 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Create GitHub Release & Git Tag
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          IMAGE_REPO: ${{ env.REGISTRY }}/${{ github.repository }}
+        run: |
+          IMAGE_LOWER=$(echo "${IMAGE_REPO}" | tr '[:upper:]' '[:lower:]')
+          gh release create "${RELEASE_TAG}" \
+            --target "${GITHUB_SHA}" \
+            --title "${RELEASE_TAG}" \
+            --generate-notes \
+            --notes "Docker image: \`${IMAGE_LOWER}:${RELEASE_TAG}\`"

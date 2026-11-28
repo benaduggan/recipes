@@ -335,11 +335,15 @@ export function RecipeCardView({
               <Flame className="h-3.5 w-3.5 text-rust" />
               Oven Temp
             </div>
-            <div className="mt-1 font-display text-lg font-semibold text-espresso">
-              {activeOvenTemp ? `${activeOvenTemp}°F` : '—'}
+            <div className="mt-1 flex items-center gap-1.5 font-display text-lg font-semibold text-espresso">
+              <span>{activeOvenTemp ? `${activeOvenTemp}°F` : '—'}</span>
               {highAltitude && recipe.altitudeTempF && (
-                <span className="ml-1.5 inline-block rounded-full bg-alpine px-1.5 py-0.5 align-middle font-sans text-[10px] font-semibold text-paper">
-                  ALT
+                <span
+                  title="Altitude adjustment"
+                  aria-label="Altitude adjustment"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-alpine text-paper"
+                >
+                  <Mountain className="h-3 w-3" />
                 </span>
               )}
             </div>

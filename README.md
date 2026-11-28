@@ -1,12 +1,12 @@
-# Family Table
+# Recipes
 
 [![CI](https://github.com/benaduggan/recipes/actions/workflows/ci.yml/badge.svg)](https://github.com/benaduggan/recipes/actions/workflows/ci.yml)
 [![Docker Release](https://github.com/benaduggan/recipes/actions/workflows/docker.yml/badge.svg)](https://github.com/benaduggan/recipes/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-E8B84B.svg)](./LICENSE)
 
-A warm, fast, self-hosted recipe book and kitchen companion built for small groups of friends and family.
+A warm, fast, self-hosted recipe book and kitchen companion designed for small trusted groups.
 
-Designed around **actually cooking from your phone or tablet in the kitchen**—with zero social-media bloat, one Docker container, one mounted `/data` directory, and SQLite under the hood.
+Built around **actually cooking from your phone or tablet in the kitchen**—with zero social-media bloat, one Docker container, one mounted `/data` directory, and SQLite under the hood.
 
 ---
 
@@ -35,7 +35,7 @@ mkdir -p ./data
 docker compose up -d
 ```
 
-Open **http://localhost:3000** (or load the 4 included sample recipes right from the empty home screen).
+Open **http://localhost:3000** — 4 starter recipes are pre-loaded on first start so you can immediately try scaling, weight/volume switching, checklists, and high-altitude mode.
 
 ### Docker Run
 
@@ -76,7 +76,7 @@ See **[docs/configuration.md](./docs/configuration.md)** for reverse-proxy ident
 
 ## Authentication & Public Share Links
 
-Family Table delegates access control to your reverse proxy (Caddy, Authelia, Authentik, OAuth2 Proxy, or Basic Auth):
+Recipes delegates access control to your reverse proxy (Caddy, Authelia, Authentik, OAuth2 Proxy, or Basic Auth):
 
 - **Authoritative Proxy Identity:** If your proxy forwards user identity headers (`X-Token-User-Name`, `X-Token-User-Email`, `Remote-Name`, or `X-Forwarded-User`), the server automatically tags recipes, edits, uploads, and comments with that verified name (read-only in the UI).
 - **Local / Headerless Fallback:** When no auth headers are present (such as local dev or simple shared Basic Auth), users are lazily prompted for a display name on their first write action and remembered in `localStorage`.
@@ -90,7 +90,8 @@ See **[docs/deployment.md](./docs/deployment.md)** and **[`deploy/Caddyfile.exam
 
 - **[Deployment Guide](./docs/deployment.md)** — Docker, Docker Compose, Caddy reverse proxy & public-share isolation, persistent volumes, and health checks.
 - **[Configuration Reference](./docs/configuration.md)** — Environment variables, proxy auth headers, OpenRouter / LiteLLM AI setup, high-altitude defaults, and SQLite backup/restore.
-- **[Development Guide](./docs/development.md)** — Local setup (Node 22 or Nix), seeding sample recipes, project layout, tests, and automated CalVer releases.
+- **[Brand & Naming Guide](./docs/branding.md)** — Naming, tone, typography, color tokens, and iconography conventions.
+- **[Development Guide](./docs/development.md)** — Local setup (Node 22 or Nix), starter sample recipes, project layout, tests, and automated CalVer releases.
 
 ---
 
@@ -100,6 +101,12 @@ See **[docs/deployment.md](./docs/deployment.md)** and **[`deploy/Caddyfile.exam
 - **Database & Search:** SQLite (`better-sqlite3` in WAL mode) + [Drizzle ORM](https://orm.drizzle.team/) + FTS5
 - **Media:** [`sharp`](https://sharp.pixelplumbing.com/) (EXIF auto-orient + WebP resizing & thumbnails)
 - **AI (Optional):** [Vercel AI SDK](https://sdk.vercel.ai/) + [`@openrouter/ai-sdk-provider`](https://www.npmjs.com/package/@openrouter/ai-sdk-provider)
+
+---
+
+## Feedback & Issues
+
+Have an idea, found a bug, or want to request a change? Please [open an issue on GitHub](https://github.com/benaduggan/recipes/issues).
 
 ---
 

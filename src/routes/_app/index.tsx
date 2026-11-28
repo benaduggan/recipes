@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import {
   Clock,
   Loader2,
@@ -12,20 +12,18 @@ import {
   X,
 } from 'lucide-react'
 import { z } from 'zod'
-import {
-  getHomeAiContextFn,
-  listRecipesFn,
-  seedSampleRecipeFn,
-} from '@/server/fns'
+import { getHomeAiContextFn, listRecipesFn } from '@/server/fns'
 import type { RecipeSort } from '@/server/recipes'
 import type { RecipeSummary, Tag } from '@/lib/types'
 import { cn, formatTotalTime } from '@/lib/utils'
 import { useAppContext } from '@/components/AppContext'
 
+const MAX_VISIBLE_TAGS = 8
+
 const HomeSearchSchema = z.object({
   q: z.string().optional(),
   tag: z.string().optional(),
-  sort: z.enum(['recent', 'cooked', 'alpha']).optional(),
+  sort: z.enum(['recent', 'alpha']).optional(),
 })
 
 export const Route = createFileRoute('/_app/')({
@@ -50,18 +48,17 @@ export const Route = createFileRoute('/_app/')({
 function HomePage() {
   const initialData = Route.useLoaderData()
   const searchParams = Route.useSearch()
-  const router = useRouter()
   const { setLivePageContext, setAiConfigured } = useAppContext()
 
   const [query, setQuery] = useState(searchParams.q ?? '')
   const [selectedTags, setSelectedTags] = useState<string[]>(
     searchParams.tag ? [searchParams.tag] : [],
   )
+  const [showAllTags, setShowAllTags] = useState(false)
   const [sort, setSort] = useState<RecipeSort>(searchParams.sort ?? 'recent')
   const [recipes, setRecipes] = useState<RecipeSummary[]>(initialData.recipes)
   const [allTags, setAllTags] = useState<Tag[]>(initialData.allTags)
   const [loading, setLoading] = useState(false)
-  const [seeding, setSeeding] = useState(false)
 
   useEffect(() => {
     setRecipes(initialData.recipes)
@@ -115,41 +112,31 @@ function HomePage() {
     )
   }
 
-  const handleLoadSample = async () => {
-    setSeeding(true)
-    try {
-      await seedSampleRecipeFn()
-      await router.invalidate()
-      const res = await listRecipesFn({ data: {} })
-      setRecipes(res.recipes)
-      setAllTags(res.allTags)
-    } finally {
-      setSeeding(false)
-    }
-  }
+  // Show top tags by usage (always keeping any selected tags visible)
+  const visibleTags = showAllTags
+    ? allTags
+    : [
+        ...allTags.filter((t) => selectedTags.includes(t.name)),
+        ...allTags.filter((t) => !selectedTags.includes(t.name)),
+      ].slice(0, Math.max(MAX_VISIBLE_TAGS, selectedTags.length))
 
+  const hiddenTagCount = Math.max(0, allTags.length - visibleTags.length)
   const hasFilters = Boolean(query.trim() || selectedTags.length > 0)
 
   return (
     <div className="space-y-6">
-      {/* Editorial Intro + Search Bar */}
+      {/* Search Bar & Controls */}
       <section className="recipe-paper rounded-3xl p-5 sm:p-7">
-        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div>
-            <h1 className="font-display text-3xl font-semibold tracking-tight text-espresso sm:text-4xl">
-              Our Recipe Box
-            </h1>
-            <p className="mt-1 text-sm text-espresso-soft">
-              Shared favorites, scaled for any table and tuned for {initialData.settings.defaultAltitudeFt.toLocaleString()} ft.
-            </p>
-          </div>
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-espresso sm:text-3xl">
+            What are we cooking up today?
+          </h1>
 
           {/* Sort selector */}
           <div className="flex items-center gap-1.5 self-start rounded-full border border-border-warm bg-cream/70 p-1 md:self-auto">
             {(
               [
                 ['recent', 'Recently Added'],
-                ['cooked', 'Recently Cooked'],
                 ['alpha', 'A–Z'],
               ] as const
             ).map(([key, label]) => (
@@ -171,7 +158,7 @@ function HomePage() {
         </div>
 
         {/* Instant FTS5 Search Input */}
-        <div className="relative mt-5">
+        <div className="relative mt-4">
           <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-espresso-muted" />
           <input
             type="search"
@@ -192,10 +179,10 @@ function HomePage() {
           )}
         </div>
 
-        {/* Multi-Tag Filter Chips */}
+        {/* Multi-Tag Filter Chips (capped to keep search compact) */}
         {allTags.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-1.5">
-            {allTags.map((tag) => {
+            {visibleTags.map((tag) => {
               const active = selectedTags.includes(tag.name)
               return (
                 <button
@@ -213,6 +200,24 @@ function HomePage() {
                 </button>
               )
             })}
+            {hiddenTagCount > 0 && !showAllTags && (
+              <button
+                type="button"
+                onClick={() => setShowAllTags(true)}
+                className="rounded-full border border-dashed border-border-warm bg-cream/60 px-3 py-1 text-xs font-medium text-espresso-muted transition hover:border-espresso/40 hover:text-espresso"
+              >
+                +{hiddenTagCount} more
+              </button>
+            )}
+            {showAllTags && allTags.length > MAX_VISIBLE_TAGS && (
+              <button
+                type="button"
+                onClick={() => setShowAllTags(false)}
+                className="rounded-full px-2.5 py-1 text-xs font-medium text-espresso-muted hover:text-espresso"
+              >
+                Show fewer
+              </button>
+            )}
             {selectedTags.length > 0 && (
               <button
                 type="button"
@@ -267,11 +272,11 @@ function HomePage() {
                 <Sparkles className="h-7 w-7" />
               </div>
               <h2 className="font-display text-2xl font-semibold text-espresso">
-                Your family recipe box is ready
+                No recipes yet
               </h2>
               <p className="mx-auto mt-2 max-w-md text-sm text-espresso-soft">
-                Import a favorite from a link, cookbook photo, or pasted text—or load the sample
-                Corn Casserole card to try batch scaling, gram conversion, and high-altitude mode.
+                Import a favorite from a link, cookbook photo, or pasted text—or write one from
+                scratch.
               </p>
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                 <Link
@@ -288,15 +293,6 @@ function HomePage() {
                   <PenLine className="h-4 w-4" />
                   Write Manually
                 </Link>
-                <button
-                  type="button"
-                  disabled={seeding}
-                  onClick={handleLoadSample}
-                  className="inline-flex items-center gap-2 rounded-xl border border-butter bg-butter-soft px-5 py-2.5 text-sm font-semibold text-espresso hover:bg-butter/60 disabled:opacity-50"
-                >
-                  {seeding && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Load 4 Family Sample Recipes
-                </button>
               </div>
             </>
           )}
@@ -322,9 +318,12 @@ function HomePage() {
                       className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                     />
                     {recipe.altitudeEnabled && (
-                      <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-paper/90 px-2.5 py-0.5 text-[11px] font-semibold text-alpine shadow-xs backdrop-blur-xs">
-                        <Mountain className="h-3 w-3" />
-                        Alt
+                      <span
+                        title="Altitude adjustment"
+                        aria-label="Altitude adjustment"
+                        className="absolute right-2.5 top-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-paper/90 text-alpine shadow-xs backdrop-blur-xs"
+                      >
+                        <Mountain className="h-3.5 w-3.5" />
                       </span>
                     )}
                   </div>
@@ -334,9 +333,12 @@ function HomePage() {
                     <div className="flex items-center justify-between">
                       <span className="h-1 w-10 rounded-full bg-rust/70" />
                       {recipe.altitudeEnabled && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-alpine-soft px-2 py-0.5 text-[11px] font-semibold text-alpine">
-                          <Mountain className="h-3 w-3" />
-                          Alt
+                        <span
+                          title="Altitude adjustment"
+                          aria-label="Altitude adjustment"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-alpine-soft text-alpine"
+                        >
+                          <Mountain className="h-3.5 w-3.5" />
                         </span>
                       )}
                     </div>

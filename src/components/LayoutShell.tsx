@@ -40,14 +40,9 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-espresso text-butter shadow-xs transition group-hover:bg-rust">
               <BookOpen className="h-5 w-5" />
             </span>
-            <div className="leading-tight">
-              <div className="font-display text-lg font-semibold tracking-tight">
-                Family Table
-              </div>
-              <div className="hidden text-[11px] font-medium text-espresso-muted sm:block">
-                Friends &amp; Family Recipe Book
-              </div>
-            </div>
+            <span className="font-display text-xl font-semibold tracking-tight">
+              Recipes
+            </span>
           </Link>
 
           <nav className="flex items-center gap-1.5 sm:gap-2">

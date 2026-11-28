@@ -1,6 +1,6 @@
 # Deployment Guide
 
-Family Table is packaged as a single non-root Node.js 22 Docker container (`ghcr.io/benaduggan/recipes`) with one persistent `/data` mount.
+Recipes is packaged as a single non-root Node.js 22 Docker container (`ghcr.io/benaduggan/recipes`) with one persistent `/data` mount.
 
 ---
 
@@ -71,7 +71,7 @@ curl http://localhost:3000/api/health
 
 ## 3. Reverse Proxy & External Authentication (Caddy)
 
-Family Table intentionally avoids building an internal user/password system. Instead, place it behind a reverse proxy that handles authentication for your friends & family group (e.g. **Caddy + `caddy-security`**, **Authelia**, **Authentik**, **OAuth2 Proxy**, or **Caddy `basic_auth`**).
+Recipes intentionally avoids building an internal user/password system. Instead, place it behind a reverse proxy that handles authentication for your group (e.g. **Caddy + `caddy-security`**, **Authelia**, **Authentik**, **OAuth2 Proxy**, or **Caddy `basic_auth`**).
 
 ### Defense-in-Depth Public Share Links
 

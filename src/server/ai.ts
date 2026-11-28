@@ -28,7 +28,7 @@ function getOpenRouterModel() {
     ...(baseURL ? { baseURL } : {}),
     headers: {
       'HTTP-Referer': getPublicBaseUrl() || 'https://github.com/benaduggan/recipes',
-      'X-Title': 'Family Table Recipe Book',
+      'X-Title': 'Recipes',
     },
   })
 

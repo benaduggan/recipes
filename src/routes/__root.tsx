@@ -17,11 +17,11 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
-      { title: 'Family Table — Friends & Family Recipe Book' },
+      { title: 'Recipes' },
       { name: 'theme-color', content: '#FAF5EB' },
       { name: 'apple-mobile-web-app-capable', content: 'yes' },
       { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
-      { name: 'apple-mobile-web-app-title', content: 'Family Table' },
+      { name: 'apple-mobile-web-app-title', content: 'Recipes' },
     ],
     links: [
       { rel: 'stylesheet', href: appCss },

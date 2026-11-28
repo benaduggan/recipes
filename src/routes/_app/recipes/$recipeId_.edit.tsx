@@ -29,7 +29,7 @@ function EditRecipePage() {
           to="/"
           className="mt-4 inline-block rounded-xl bg-espresso px-4 py-2 text-sm font-semibold text-paper"
         >
-          Back to Recipe Box
+          Back to Recipes
         </Link>
       </div>
     )

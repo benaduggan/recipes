@@ -17,6 +17,7 @@ import { searchRecipeIdsFts, syncRecipeFts } from './db/fts'
 import { deleteUploadFiles } from './media'
 import { getAiModel, getDefaultAltitudeFt, getOpenRouterApiKey } from './env'
 import { slugify } from '@/lib/utils'
+import { SAMPLE_RECIPES } from './db/seed'
 import type {
   AppSettings,
   Comment,
@@ -142,8 +143,52 @@ export function updateAppSettings(input: {
 }
 
 export function listAllTags(): Tag[] {
+  const sqlite = getSqlite()
+  const rows = sqlite
+    .prepare(
+      `SELECT t.id, t.name, COUNT(rt.recipe_id) AS usage_count
+       FROM tags t
+       LEFT JOIN recipe_tags rt ON rt.tag_id = t.id
+       LEFT JOIN recipes r ON r.id = rt.recipe_id AND r.deleted_at IS NULL
+       GROUP BY t.id, t.name
+       ORDER BY usage_count DESC, t.name ASC`,
+    )
+    .all() as Array<{ id: string; name: string }>
+  return rows.map((r) => ({ id: r.id, name: r.name }))
+}
+
+/**
+ * Automatically populates the 4 starter sample recipes once on a brand-new empty DB.
+ * Guarded by app_settings('sample_recipes_seeded') so deleting them later won't resurrect them.
+ */
+export function ensureSampleRecipesSeeded(): void {
+  if (process.env.VITEST || process.env.NODE_ENV === 'test') return
   const db = getDb()
-  return db.select().from(tags).orderBy(asc(tags.name)).all()
+  const flag = db
+    .select()
+    .from(appSettings)
+    .where(eq(appSettings.key, 'sample_recipes_seeded'))
+    .get()
+  if (flag?.value === '1') return
+
+  const sqlite = getSqlite()
+  const existingCount = (
+    sqlite.prepare('SELECT COUNT(*) AS cnt FROM recipes').get() as { cnt: number }
+  ).cnt
+
+  if (existingCount === 0) {
+    for (const sample of SAMPLE_RECIPES) {
+      createRecipe(sample)
+    }
+  }
+
+  db.insert(appSettings)
+    .values({ key: 'sample_recipes_seeded', value: '1' })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: { value: '1' },
+    })
+    .run()
 }
 
 export type RecipeSort = 'recent' | 'cooked' | 'alpha'
@@ -153,6 +198,7 @@ export function listRecipes(options?: {
   tags?: string[]
   sort?: RecipeSort
 }): RecipeSummary[] {
+  ensureSampleRecipesSeeded()
   const db = getDb()
   const sqlite = getSqlite()
 

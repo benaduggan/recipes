@@ -26,15 +26,13 @@ Start the dev server at **http://localhost:3000**:
 npm run dev
 ```
 
-### Seeding Sample Recipes
+### Starter Sample Recipes
 
-To populate 4 sample recipes (Corn Casserole, Overnight French Toast, Paprikas, and Lisa's Macaroni and Cheese) into your local `./data/recipes.db`:
+Four starter recipes (Corn Casserole, Overnight French Toast, Paprikas, and Lisa's Macaroni and Cheese) are automatically seeded once on a fresh database. You can also run the CLI seed command manually anytime:
 
 ```bash
 npm run seed
 ```
-
-You can also click **Load 4 Family Sample Recipes** from the empty Home screen.
 
 ---
 

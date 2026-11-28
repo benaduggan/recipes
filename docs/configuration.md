@@ -27,7 +27,7 @@ The following preferences are persisted in SQLite (`app_settings` table) and can
 
 ## Reverse-Proxy Identity Headers
 
-When deployed behind an auth-injecting proxy (`caddy-security`, Authelia, Authentik, OAuth2 Proxy, etc.), Family Table automatically reads these request headers in priority order:
+When deployed behind an auth-injecting proxy (`caddy-security`, Authelia, Authentik, OAuth2 Proxy, etc.), Recipes automatically reads these request headers in priority order:
 
 1. `X-Token-User-Name` (`caddy-security` `inject headers with claims`)
 2. `Remote-Name` (Authelia)

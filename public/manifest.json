@@ -1,6 +1,6 @@
 {
-  "name": "Family Table — Friends & Family Recipe Book",
-  "short_name": "Family Table",
+  "name": "Recipes",
+  "short_name": "Recipes",
   "description": "Warm, fast, clutter-free shared recipe book and kitchen companion.",
   "start_url": "/",
   "display": "standalone",

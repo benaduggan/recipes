@@ -1,0 +1,47 @@
+# Ready-to-drop Nix snippet for machines/home-server/configuration.nix
+#
+# 1. Create/edit agenix secret `secrets/recipes.age` containing:
+#      OPENROUTER_API_KEY=sk-or-v1-...
+#    (registered in `secrets/secrets.nix` for `constants.authorizedKeys`).
+#
+# 2. Add to `age.secrets` in machines/home-server/configuration.nix:
+#
+#    recipes = {
+#      file = ../../secrets/recipes.age;
+#      mode = "400";
+#      owner = "root";
+#      group = "root";
+#    };
+#
+# 3. Add shared host mount directories to `systemd.tmpfiles.rules`:
+#
+#    "d /home/${common.username}/containers 0755 ${common.username} users -"
+#    "d /home/${common.username}/containers/mounts 0755 ${common.username} users -"
+#    "d /home/${common.username}/containers/mounts/recipes 0755 ${common.username} users -"
+#    "d /home/${common.username}/containers/mounts/recipes/uploads 0755 ${common.username} users -"
+#    "d /home/${common.username}/containers/mounts/recipes/backups 0755 ${common.username} users -"
+#
+# 4. Add to `virtualisation.oci-containers.containers` in machines/home-server/configuration.nix:
+
+containers.recipes = {
+  # https://github.com/benaduggan/recipes
+  image = "ghcr.io/benaduggan/recipes:latest";
+  user = vaultUidGid;
+  volumes = [
+    "/home/${common.username}/containers/mounts/recipes:/data"
+  ];
+  environment = {
+    NODE_ENV = "production";
+    HOST = "0.0.0.0";
+    PORT = "3110";
+    DATA_DIR = "/data";
+    TZ = "America/Denver";
+    PUBLIC_BASE_URL = "https://recipes.digdug.dev";
+    DEFAULT_ALTITUDE_FT = "5300";
+    AI_MODEL = "openai/gpt-6-luna";
+  };
+  environmentFiles = [ config.age.secrets.recipes.path ];
+  extraOptions = [
+    "--network=host"
+  ];
+};

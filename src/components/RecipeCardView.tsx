@@ -1,0 +1,837 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import {
+  Check,
+  Clock,
+  Copy,
+  Flame,
+  Minus,
+  Mountain,
+  Plus,
+  RotateCcw,
+  Scale,
+  Sparkles,
+  Users,
+  UtensilsCrossed,
+  ExternalLink,
+} from 'lucide-react'
+import type { MeasureMode, Photo, Recipe } from '@/lib/types'
+import { formatIngredientForDisplay } from '@/lib/density'
+import {
+  computeMultiplierFromServings,
+  formatMultiplier,
+  formatServingsCount,
+} from '@/lib/scaling'
+import { formatMinutes, formatTotalTime, cn } from '@/lib/utils'
+import { formatRecipePlainText } from '@/lib/plain-text'
+import { Lightbox, type LightboxPhoto } from './Lightbox'
+
+const SCALE_PRESETS = [0.5, 1, 1.5, 2, 3]
+
+export interface CookingState {
+  multiplier: number
+  measureMode: MeasureMode
+  highAltitude: boolean
+}
+
+interface RecipeCardViewProps {
+  recipe: Recipe
+  altitudeFt: number
+  defaultHighAltitudeOn?: boolean
+  isPublicShare?: boolean
+  shareToken?: string
+  onCookingStateChange?: (state: CookingState) => void
+  onPromoteToHero?: (photoId: string) => void
+  headerActions?: React.ReactNode
+}
+
+interface ChecklistPersistence {
+  ingredients: string[]
+  steps: string[]
+}
+
+export function RecipeCardView({
+  recipe,
+  altitudeFt,
+  defaultHighAltitudeOn = false,
+  isPublicShare = false,
+  shareToken,
+  onCookingStateChange,
+  onPromoteToHero,
+  headerActions,
+}: RecipeCardViewProps) {
+  const [multiplier, setMultiplier] = useState(1)
+  const [customMultText, setCustomMultText] = useState('1')
+  const [measureMode, setMeasureMode] = useState<MeasureMode>('volume')
+  const [highAltitude, setHighAltitude] = useState(defaultHighAltitudeOn)
+  const [checkedIngredients, setCheckedIngredients] = useState<Set<string>>(new Set())
+  const [checkedSteps, setCheckedSteps] = useState<Set<string>>(new Set())
+  const [copied, setCopied] = useState(false)
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
+
+  const storageKey = `checklist:${isPublicShare ? 'share' : 'app'}:${recipe.id}`
+
+  // Load persisted checklist state from sessionStorage
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(storageKey)
+      if (!raw) {
+        setCheckedIngredients(new Set())
+        setCheckedSteps(new Set())
+        return
+      }
+      const parsed = JSON.parse(raw) as ChecklistPersistence
+      setCheckedIngredients(new Set(Array.isArray(parsed.ingredients) ? parsed.ingredients : []))
+      setCheckedSteps(new Set(Array.isArray(parsed.steps) ? parsed.steps : []))
+    } catch {
+      // ignore storage errors
+    }
+  }, [storageKey])
+
+  // Persist checklist state on change
+  const saveChecklist = (nextIng: Set<string>, nextSteps: Set<string>) => {
+    try {
+      const payload: ChecklistPersistence = {
+        ingredients: Array.from(nextIng),
+        steps: Array.from(nextSteps),
+      }
+      window.sessionStorage.setItem(storageKey, JSON.stringify(payload))
+    } catch {
+      // ignore
+    }
+  }
+
+  useEffect(() => {
+    onCookingStateChange?.({ multiplier, measureMode, highAltitude })
+  }, [multiplier, measureMode, highAltitude, onCookingStateChange])
+
+  const photoSrc = (photo: Photo, thumb = false) => {
+    if (isPublicShare && shareToken) {
+      return `/api/share-media/${encodeURIComponent(shareToken)}/${encodeURIComponent(photo.id)}${thumb ? '?size=thumb' : ''}`
+    }
+    return `/api/uploads/${thumb ? photo.thumbPath : photo.filePath}`
+  }
+
+  const heroPhoto = useMemo(() => {
+    if (recipe.heroPhotoId) {
+      const match = recipe.photos.find((p) => p.id === recipe.heroPhotoId)
+      if (match) return match
+    }
+    return recipe.photos[0] ?? null
+  }, [recipe.heroPhotoId, recipe.photos])
+
+  const lightboxPhotos: LightboxPhoto[] = useMemo(
+    () =>
+      recipe.photos.map((p) => ({
+        id: p.id,
+        src: photoSrc(p, false),
+        caption: p.caption,
+        uploadedBy: isPublicShare ? undefined : p.uploadedBy,
+        isHero: p.id === (recipe.heroPhotoId ?? heroPhoto?.id),
+      })),
+    [recipe.photos, recipe.heroPhotoId, heroPhoto, isPublicShare, shareToken],
+  )
+
+  const hasAltitudeData = Boolean(
+    recipe.altitudeEnabled ||
+      recipe.altitudeTempF ||
+      recipe.altitudeCookTimeNote ||
+      recipe.altitudeNotes ||
+      recipe.ingredients.some((i) => i.altitudeNote),
+  )
+
+  const applyMultiplier = (next: number) => {
+    const clamped = Math.min(50, Math.max(0.1, next))
+    setMultiplier(clamped)
+    setCustomMultText(String(Number(clamped.toFixed(2))))
+  }
+
+  const scaledServingsNumber = recipe.servings * multiplier
+  const handleTargetServingsChange = (target: number) => {
+    if (!Number.isFinite(target) || target <= 0) return
+    applyMultiplier(computeMultiplierFromServings(recipe.servings, target))
+  }
+
+  const toggleIngredient = (id: string) => {
+    setCheckedIngredients((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      saveChecklist(next, checkedSteps)
+      return next
+    })
+  }
+
+  const toggleStep = (id: string) => {
+    setCheckedSteps((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      saveChecklist(checkedIngredients, next)
+      return next
+    })
+  }
+
+  const resetIngredientChecks = () => {
+    const empty = new Set<string>()
+    setCheckedIngredients(empty)
+    saveChecklist(empty, checkedSteps)
+  }
+
+  const resetStepChecks = () => {
+    const empty = new Set<string>()
+    setCheckedSteps(empty)
+    saveChecklist(checkedIngredients, empty)
+  }
+
+  const handleCopyRecipe = async () => {
+    const text = formatRecipePlainText(recipe, {
+      multiplier,
+      measureMode,
+      highAltitude,
+      altitudeFt,
+    })
+    await navigator.clipboard.writeText(text)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2200)
+  }
+
+  const activeOvenTemp =
+    highAltitude && recipe.altitudeTempF ? recipe.altitudeTempF : recipe.ovenTempF
+  const totalTime = formatTotalTime(recipe.prepTimeMin, recipe.cookTimeMin)
+
+  const formattedIngredients = useMemo(
+    () =>
+      recipe.ingredients.map((ing) => ({
+        ing,
+        fmt: formatIngredientForDisplay(ing, multiplier, measureMode),
+      })),
+    [recipe.ingredients, multiplier, measureMode],
+  )
+
+  const hasEstimatedWeights =
+    measureMode !== 'volume' && formattedIngredients.some((item) => item.fmt.isEstimatedWeight)
+
+  return (
+    <article className="recipe-paper overflow-hidden rounded-3xl">
+      {/* Hero Banner */}
+      {heroPhoto ? (
+        <div className="relative aspect-[16/9] max-h-[420px] w-full overflow-hidden bg-cream-deep">
+          <img
+            src={photoSrc(heroPhoto, false)}
+            alt={recipe.title}
+            onClick={() => {
+              const idx = recipe.photos.findIndex((p) => p.id === heroPhoto.id)
+              setLightboxIndex(idx >= 0 ? idx : 0)
+            }}
+            className="h-full w-full cursor-zoom-in object-cover transition duration-500 hover:scale-[1.01]"
+          />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-espresso/65 via-espresso/20 to-transparent" />
+          {recipe.photos.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setLightboxIndex(0)}
+              className="absolute bottom-3 right-3 rounded-full bg-espresso/75 px-3 py-1.5 text-xs font-medium text-cream backdrop-blur-xs hover:bg-espresso"
+            >
+              {recipe.photos.length} photos
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="h-3 w-full bg-gradient-to-r from-butter via-rust/75 to-butter/80" />
+      )}
+
+      {/* Editorial Header */}
+      <div className="border-b border-border-warm px-5 py-6 sm:px-8 sm:py-8">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            {recipe.tags.length > 0 && (
+              <div className="mb-3 flex flex-wrap gap-1.5">
+                {recipe.tags.map((tag) =>
+                  isPublicShare ? (
+                    <span
+                      key={tag.id}
+                      className="rounded-full border border-border-warm bg-cream px-2.5 py-0.5 text-xs font-medium text-espresso-soft"
+                    >
+                      #{tag.name}
+                    </span>
+                  ) : (
+                    <Link
+                      key={tag.id}
+                      to="/"
+                      search={{ tag: tag.name }}
+                      className="rounded-full border border-border-warm bg-cream px-2.5 py-0.5 text-xs font-medium text-espresso-soft transition hover:border-rust/40 hover:bg-butter-soft hover:text-espresso"
+                    >
+                      #{tag.name}
+                    </Link>
+                  ),
+                )}
+              </div>
+            )}
+
+            <h1 className="font-display text-3xl font-semibold tracking-tight text-espresso sm:text-4xl">
+              {recipe.title}
+            </h1>
+
+            {recipe.description && (
+              <p className="mt-2.5 max-w-2xl text-base leading-relaxed text-espresso-soft">
+                {recipe.description}
+              </p>
+            )}
+
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-espresso-muted">
+              {!isPublicShare && (
+                <span>
+                  Added by <strong className="font-medium text-espresso-soft">{recipe.createdBy}</strong>
+                  {recipe.updatedBy !== recipe.createdBy && (
+                    <>
+                      {' '}
+                      · Edited by{' '}
+                      <strong className="font-medium text-espresso-soft">{recipe.updatedBy}</strong>
+                    </>
+                  )}
+                </span>
+              )}
+              {recipe.sourceUrl && (
+                <a
+                  href={recipe.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-rust hover:underline"
+                >
+                  Original source <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+          </div>
+
+          {headerActions && <div className="flex shrink-0 flex-wrap items-center gap-2">{headerActions}</div>}
+        </div>
+
+        {/* Metadata Strip */}
+        <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="rounded-2xl border border-border-warm bg-cream/70 px-3.5 py-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
+              <Users className="h-3.5 w-3.5 text-rust" />
+              Yield
+            </div>
+            <div className="mt-1 font-display text-lg font-semibold text-espresso">
+              {formatServingsCount(recipe.servings, multiplier)}{' '}
+              <span className="font-sans text-sm font-normal text-espresso-soft">
+                {recipe.servingsUnit}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className={cn(
+              'rounded-2xl border px-3.5 py-3 transition',
+              highAltitude && recipe.altitudeTempF
+                ? 'border-alpine/40 bg-alpine-soft'
+                : 'border-border-warm bg-cream/70',
+            )}
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
+              <Flame className="h-3.5 w-3.5 text-rust" />
+              Oven Temp
+            </div>
+            <div className="mt-1 font-display text-lg font-semibold text-espresso">
+              {activeOvenTemp ? `${activeOvenTemp}°F` : '—'}
+              {highAltitude && recipe.altitudeTempF && (
+                <span className="ml-1.5 inline-block rounded-full bg-alpine px-1.5 py-0.5 align-middle font-sans text-[10px] font-semibold text-paper">
+                  ALT
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div
+            className={cn(
+              'rounded-2xl border px-3.5 py-3 transition',
+              highAltitude && recipe.altitudeCookTimeNote
+                ? 'border-alpine/40 bg-alpine-soft'
+                : 'border-border-warm bg-cream/70',
+            )}
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
+              <Clock className="h-3.5 w-3.5 text-rust" />
+              Time
+            </div>
+            <div className="mt-1 text-sm font-semibold text-espresso">
+              {highAltitude && recipe.altitudeCookTimeNote ? (
+                <span>{recipe.altitudeCookTimeNote}</span>
+              ) : totalTime ? (
+                <div>
+                  <span className="font-display text-lg">{totalTime}</span>
+                  {(recipe.prepTimeMin || recipe.cookTimeMin) && (
+                    <div className="text-[11px] font-normal text-espresso-muted">
+                      {[
+                        recipe.prepTimeMin ? `Prep ${formatMinutes(recipe.prepTimeMin)}` : null,
+                        recipe.cookTimeMin ? `Cook ${formatMinutes(recipe.cookTimeMin)}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <span className="font-display text-lg">—</span>
+              )}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-border-warm bg-cream/70 px-3.5 py-3">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
+              <UtensilsCrossed className="h-3.5 w-3.5 text-rust" />
+              Pan / Dish
+            </div>
+            <div className="mt-1 text-sm font-semibold leading-snug text-espresso">
+              {recipe.panSize || '—'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Interactive Kitchen Controls Toolbar */}
+      <div className="border-b border-border-warm bg-cream/55 px-5 py-4 sm:px-8">
+        <div className="flex flex-col gap-4">
+          {/* Row 1: Batch Scaling + Target Servings */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs font-semibold uppercase tracking-wider text-espresso-muted">
+                Batch
+              </span>
+              {SCALE_PRESETS.map((preset) => {
+                const active = Math.abs(multiplier - preset) < 0.01
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => applyMultiplier(preset)}
+                    className={cn(
+                      'min-h-[36px] min-w-[44px] rounded-xl px-2.5 py-1.5 text-sm font-semibold transition',
+                      active
+                        ? 'bg-espresso text-paper shadow-xs'
+                        : 'border border-border-warm bg-paper text-espresso-soft hover:border-espresso/40 hover:text-espresso',
+                    )}
+                  >
+                    {preset}×
+                  </button>
+                )
+              })}
+
+              {/* Custom multiplier input */}
+              <div className="ml-1 flex items-center rounded-xl border border-border-warm bg-paper px-2 py-1">
+                <input
+                  type="number"
+                  step="0.25"
+                  min="0.1"
+                  max="50"
+                  aria-label="Custom batch multiplier"
+                  value={customMultText}
+                  onChange={(e) => {
+                    setCustomMultText(e.target.value)
+                    const val = Number(e.target.value)
+                    if (Number.isFinite(val) && val >= 0.1 && val <= 50) {
+                      setMultiplier(val)
+                    }
+                  }}
+                  className="w-12 bg-transparent text-center text-sm font-semibold text-espresso focus:outline-none"
+                />
+                <span className="text-xs font-semibold text-espresso-muted">×</span>
+              </div>
+            </div>
+
+            {/* Target Servings Stepper */}
+            <div className="flex items-center gap-2 rounded-xl border border-border-warm bg-paper px-2.5 py-1.5">
+              <span className="text-xs font-medium text-espresso-muted">Target:</span>
+              <button
+                type="button"
+                onClick={() => handleTargetServingsChange(Math.max(1, Math.round(scaledServingsNumber) - 1))}
+                className="flex h-7 w-7 items-center justify-center rounded-lg bg-cream text-espresso hover:bg-cream-deep"
+                aria-label="Decrease target servings"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <input
+                type="number"
+                min="0.5"
+                max="500"
+                step="1"
+                aria-label="Target servings"
+                value={Number(scaledServingsNumber.toFixed(1))}
+                onChange={(e) => handleTargetServingsChange(Number(e.target.value))}
+                className="w-12 bg-transparent text-center text-sm font-semibold text-espresso focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => handleTargetServingsChange(Math.round(scaledServingsNumber) + 1)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg bg-cream text-espresso hover:bg-cream-deep"
+                aria-label="Increase target servings"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+              <span className="text-xs text-espresso-muted">{recipe.servingsUnit}</span>
+            </div>
+          </div>
+
+          {/* Row 2: Weight vs Volume Toggle + High Altitude Toggle + Copy Recipe */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Weight vs Volume segmented pill */}
+              <div
+                className="inline-flex items-center rounded-full border border-border-warm bg-paper p-0.5"
+                role="group"
+                aria-label="Measurement units"
+              >
+                <button
+                  type="button"
+                  onClick={() => setMeasureMode('volume')}
+                  className={cn(
+                    'rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                    measureMode === 'volume'
+                      ? 'bg-espresso text-paper'
+                      : 'text-espresso-soft hover:text-espresso',
+                  )}
+                >
+                  Volume
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMeasureMode('grams')}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                    measureMode === 'grams'
+                      ? 'bg-espresso text-paper'
+                      : 'text-espresso-soft hover:text-espresso',
+                  )}
+                >
+                  <Scale className="h-3 w-3" />
+                  Weight (g)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMeasureMode('ounces')}
+                  className={cn(
+                    'rounded-full px-2.5 py-1.5 text-xs font-semibold transition',
+                    measureMode === 'ounces'
+                      ? 'bg-espresso text-paper'
+                      : 'text-espresso-soft hover:text-espresso',
+                  )}
+                >
+                  oz
+                </button>
+              </div>
+
+              {/* High Altitude Pill Toggle */}
+              {hasAltitudeData && (
+                <div
+                  className="inline-flex items-center rounded-full border border-border-warm bg-paper p-0.5"
+                  role="group"
+                  aria-label="Altitude mode"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setHighAltitude(false)}
+                    className={cn(
+                      'rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                      !highAltitude
+                        ? 'bg-espresso text-paper'
+                        : 'text-espresso-soft hover:text-espresso',
+                    )}
+                  >
+                    Standard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHighAltitude(true)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                      highAltitude
+                        ? 'bg-alpine text-paper shadow-xs'
+                        : 'text-alpine hover:bg-alpine-soft',
+                    )}
+                  >
+                    <Mountain className="h-3.5 w-3.5" />
+                    High Altitude ({altitudeFt.toLocaleString()} ft)
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Copy Recipe Button */}
+            <button
+              type="button"
+              onClick={handleCopyRecipe}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border-warm bg-paper px-3.5 py-1.5 text-xs font-semibold text-espresso transition hover:border-rust/50 hover:bg-butter-soft"
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-sage" />
+                  <span className="text-sage">Copied to Clipboard</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5 text-rust" />
+                  Copy Recipe{Math.abs(multiplier - 1) > 0.01 ? ` (${formatMultiplier(multiplier)})` : ''}
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Scaling Notes Banner */}
+          {recipe.scalingNotes && (
+            <div
+              className={cn(
+                'flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed transition',
+                Math.abs(multiplier - 1) > 0.01
+                  ? 'border-butter bg-butter-soft text-espresso'
+                  : 'border-border-warm/70 bg-paper/70 text-espresso-soft',
+              )}
+            >
+              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rust" />
+              <span>
+                <strong className="font-semibold">Batch tip:</strong> {recipe.scalingNotes}
+              </span>
+            </div>
+          )}
+
+          {/* High Altitude General Notes Callout */}
+          {highAltitude && recipe.altitudeNotes && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-alpine/30 bg-alpine-soft px-4 py-3 text-sm leading-relaxed text-espresso">
+              <Mountain className="mt-0.5 h-4 w-4 shrink-0 text-alpine" />
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-alpine">
+                  High Altitude Notes ({altitudeFt.toLocaleString()} ft)
+                </div>
+                <p className="mt-0.5 text-espresso-soft">{recipe.altitudeNotes}</p>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Main Content: Ingredients + Instructions */}
+      <div className="grid gap-8 px-5 py-7 sm:px-8 lg:grid-cols-12">
+        {/* Ingredients Column */}
+        <section className="lg:col-span-5" aria-labelledby="ingredients-heading">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h2 id="ingredients-heading" className="font-display text-2xl font-semibold text-espresso">
+                Ingredients
+              </h2>
+              {hasEstimatedWeights && (
+                <p className="mt-0.5 text-[11px] text-espresso-muted">
+                  <span className="font-semibold">~</span> estimated from built-in pantry density table
+                </p>
+              )}
+            </div>
+
+            {recipe.ingredients.length > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="rounded-full bg-cream-deep px-2.5 py-0.5 text-xs font-semibold text-espresso-soft">
+                  {checkedIngredients.size}/{recipe.ingredients.length}
+                </span>
+                {checkedIngredients.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={resetIngredientChecks}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-rust hover:bg-rust-soft"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <ul className="space-y-1.5">
+            {formattedIngredients.map(({ ing, fmt }, idx) => {
+              const prevSection = idx > 0 ? formattedIngredients[idx - 1].ing.sectionHeader : null
+              const showSection = ing.sectionHeader && ing.sectionHeader !== prevSection
+              const isChecked = checkedIngredients.has(ing.id)
+
+              return (
+                <React.Fragment key={ing.id}>
+                  {showSection && (
+                    <li className="pb-1 pt-3 first:pt-0">
+                      <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-rust">
+                        {ing.sectionHeader}
+                      </h3>
+                    </li>
+                  )}
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => toggleIngredient(ing.id)}
+                      className={cn(
+                        'group flex w-full items-start gap-3 rounded-xl px-2.5 py-2.5 text-left transition',
+                        isChecked ? 'bg-sage-soft/55' : 'hover:bg-cream/80',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition',
+                          isChecked
+                            ? 'border-sage bg-sage text-paper'
+                            : 'border-espresso-muted/50 bg-paper group-hover:border-rust',
+                        )}
+                      >
+                        {isChecked && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                      </span>
+
+                      <span className="min-w-0 flex-1 text-[15px] leading-snug">
+                        <span className={cn(isChecked && 'text-espresso-muted line-through')}>
+                          {fmt.amountText && (
+                            <strong
+                              className={cn(
+                                'mr-1.5 font-semibold',
+                                fmt.isWeightMode ? 'text-rust-dark' : 'text-espresso',
+                              )}
+                            >
+                              {fmt.amountText}
+                            </strong>
+                          )}
+                          <span className="text-espresso">{fmt.nameText}</span>
+                          {fmt.noteText && (
+                            <span className="text-espresso-muted">, {fmt.noteText}</span>
+                          )}
+                        </span>
+
+                        {ing.badge && (
+                          <span className="ml-2 inline-block rounded-full bg-butter-soft px-2 py-0.5 align-middle text-[11px] font-medium text-espresso-soft">
+                            {ing.badge}
+                          </span>
+                        )}
+
+                        {highAltitude && ing.altitudeNote && (
+                          <span className="mt-1 flex items-center gap-1 rounded-lg bg-alpine-soft px-2 py-1 text-xs font-medium text-alpine">
+                            <Mountain className="h-3 w-3 shrink-0" />
+                            {ing.altitudeNote}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                </React.Fragment>
+              )
+            })}
+          </ul>
+        </section>
+
+        {/* Instructions Column */}
+        <section className="lg:col-span-7" aria-labelledby="steps-heading">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <h2 id="steps-heading" className="font-display text-2xl font-semibold text-espresso">
+              Instructions
+            </h2>
+
+            {recipe.steps.length > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="rounded-full bg-cream-deep px-2.5 py-0.5 text-xs font-semibold text-espresso-soft">
+                  {checkedSteps.size}/{recipe.steps.length} done
+                </span>
+                {checkedSteps.size > 0 && (
+                  <button
+                    type="button"
+                    onClick={resetStepChecks}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-rust hover:bg-rust-soft"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <ol className="space-y-3">
+            {recipe.steps.map((step, idx) => {
+              const prevSection = idx > 0 ? recipe.steps[idx - 1].sectionHeader : null
+              const showSection = step.sectionHeader && step.sectionHeader !== prevSection
+              const isDone = checkedSteps.has(step.id)
+
+              return (
+                <React.Fragment key={step.id}>
+                  {showSection && (
+                    <li className="pt-3 first:pt-0">
+                      <h3 className="font-display text-sm font-semibold uppercase tracking-wider text-rust">
+                        {step.sectionHeader}
+                      </h3>
+                    </li>
+                  )}
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => toggleStep(step.id)}
+                      className={cn(
+                        'group flex w-full items-start gap-3.5 rounded-2xl border p-4 text-left transition',
+                        isDone
+                          ? 'border-sage/25 bg-sage-soft/50 opacity-75'
+                          : 'border-border-warm/80 bg-cream/35 hover:border-butter hover:bg-butter-soft/25',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-display text-sm font-semibold transition',
+                          isDone
+                            ? 'bg-sage text-paper'
+                            : 'bg-espresso text-paper group-hover:bg-rust',
+                        )}
+                      >
+                        {isDone ? <Check className="h-4 w-4 stroke-[2.75]" /> : idx + 1}
+                      </span>
+                      <p
+                        className={cn(
+                          'pt-0.5 text-[15px] leading-relaxed text-espresso',
+                          isDone && 'line-through text-espresso-muted',
+                        )}
+                      >
+                        {step.body}
+                      </p>
+                    </button>
+                  </li>
+                </React.Fragment>
+              )
+            })}
+          </ol>
+
+          {/* Gallery Strip */}
+          {recipe.photos.length > 1 && (
+            <div className="mt-8 border-t border-border-warm pt-6">
+              <h3 className="mb-3 font-display text-lg font-semibold text-espresso">
+                Photo Gallery
+              </h3>
+              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+                {recipe.photos.map((photo, idx) => (
+                  <button
+                    key={photo.id}
+                    type="button"
+                    onClick={() => setLightboxIndex(idx)}
+                    className="group relative aspect-square overflow-hidden rounded-xl border border-border-warm bg-cream-deep"
+                  >
+                    <img
+                      src={photoSrc(photo, true)}
+                      alt={photo.caption || `Photo ${idx + 1}`}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <Lightbox
+        photos={lightboxPhotos}
+        activeIndex={lightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+        onChangeIndex={setLightboxIndex}
+        onPromoteToHero={isPublicShare ? undefined : onPromoteToHero}
+      />
+    </article>
+  )
+}

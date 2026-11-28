@@ -1,0 +1,25 @@
+services:
+  recipes:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/benaduggan/recipes:latest
+    container_name: recipes
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATA_DIR: /data
+      TZ: ${TZ:-America/Denver}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://recipes.digdug.dev}
+      DEFAULT_ALTITUDE_FT: ${DEFAULT_ALTITUDE_FT:-5300}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-openai/gpt-6-luna}
+    volumes:
+      - recipes_data:/data
+
+volumes:
+  recipes_data:

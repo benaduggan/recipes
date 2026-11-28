@@ -1,0 +1,20 @@
+node_modules
+.output
+.nitro
+.tanstack
+.vite
+dist
+data
+coverage
+.git
+.github
+.env
+.env.*
+!.env.example
+*.db
+*.db-shm
+*.db-wal
+Friends & Family Recipe App PRD.md
+open-questions.md
+deploy
+tests

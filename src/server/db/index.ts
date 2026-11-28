@@ -1,0 +1,217 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import Database from 'better-sqlite3'
+import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
+import * as schema from './schema'
+import { getBackupsDir, getDataDir, getDbPath, getDefaultAltitudeFt, getUploadsDir } from '../env'
+import { startBackupScheduler } from '../backup'
+
+export type AppDb = BetterSQLite3Database<typeof schema>
+
+interface DbSingleton {
+  sqlite: Database.Database
+  db: AppDb
+  dbPath: string
+}
+
+const globalForDb = globalThis as unknown as {
+  __recipesDb?: DbSingleton
+}
+
+function initializeSchema(sqlite: Database.Database): void {
+  sqlite.pragma('journal_mode = WAL')
+  sqlite.pragma('foreign_keys = ON')
+  sqlite.pragma('busy_timeout = 5000')
+  sqlite.pragma('synchronous = NORMAL')
+
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS recipes (
+      id TEXT PRIMARY KEY,
+      share_token TEXT UNIQUE,
+      title TEXT NOT NULL,
+      description TEXT,
+      servings REAL NOT NULL DEFAULT 4,
+      servings_unit TEXT NOT NULL DEFAULT 'servings',
+      prep_time_min INTEGER,
+      cook_time_min INTEGER,
+      oven_temp_f INTEGER,
+      pan_size TEXT,
+      scaling_notes TEXT,
+      altitude_enabled INTEGER NOT NULL DEFAULT 0,
+      altitude_temp_f INTEGER,
+      altitude_cook_time_note TEXT,
+      altitude_notes TEXT,
+      hero_photo_id TEXT,
+      source_url TEXT,
+      created_by TEXT NOT NULL,
+      updated_by TEXT NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      deleted_at DATETIME
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_recipes_deleted_at ON recipes(deleted_at);
+    CREATE INDEX IF NOT EXISTS idx_recipes_share_token ON recipes(share_token);
+
+    CREATE TABLE IF NOT EXISTS ingredients (
+      id TEXT PRIMARY KEY,
+      recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      sort_order INTEGER NOT NULL,
+      section_header TEXT,
+      quantity REAL,
+      quantity_max REAL,
+      unit TEXT,
+      weight_grams REAL,
+      weight_is_estimated INTEGER NOT NULL DEFAULT 0,
+      name TEXT NOT NULL,
+      note TEXT,
+      badge TEXT,
+      altitude_note TEXT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_ingredients_recipe_id ON ingredients(recipe_id);
+
+    CREATE TABLE IF NOT EXISTS steps (
+      id TEXT PRIMARY KEY,
+      recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      sort_order INTEGER NOT NULL,
+      section_header TEXT,
+      body TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_steps_recipe_id ON steps(recipe_id);
+
+    CREATE TABLE IF NOT EXISTS tags (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE
+    );
+
+    CREATE TABLE IF NOT EXISTS recipe_tags (
+      recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      tag_id TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+      PRIMARY KEY (recipe_id, tag_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS comments (
+      id TEXT PRIMARY KEY,
+      recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      author_name TEXT NOT NULL,
+      body TEXT NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_comments_recipe_id ON comments(recipe_id);
+
+    CREATE TABLE IF NOT EXISTS photos (
+      id TEXT PRIMARY KEY,
+      recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      comment_id TEXT REFERENCES comments(id) ON DELETE CASCADE,
+      file_path TEXT NOT NULL,
+      thumb_path TEXT NOT NULL,
+      caption TEXT,
+      uploaded_by TEXT NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_photos_recipe_id ON photos(recipe_id);
+    CREATE INDEX IF NOT EXISTS idx_photos_comment_id ON photos(comment_id);
+
+    CREATE TABLE IF NOT EXISTS recipe_revisions (
+      id TEXT PRIMARY KEY,
+      recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      snapshot_json TEXT NOT NULL,
+      edited_by TEXT NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_revisions_recipe_id ON recipe_revisions(recipe_id);
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS recipes_fts USING fts5(
+      recipe_id UNINDEXED,
+      title,
+      description,
+      ingredients_text,
+      steps_text,
+      tags_text,
+      tokenize = 'porter unicode61'
+    );
+  `)
+
+  // Ensure default altitude settings exist (high-altitude mode OFF by default)
+  sqlite
+    .prepare(
+      `INSERT OR IGNORE INTO app_settings (key, value) VALUES ('default_altitude_ft', ?)`,
+    )
+    .run(String(getDefaultAltitudeFt()))
+  sqlite
+    .prepare(
+      `INSERT OR IGNORE INTO app_settings (key, value) VALUES ('altitude_default_on', '0')`,
+    )
+    .run()
+}
+
+export function getDbConnection(): DbSingleton {
+  const dbPath = getDbPath()
+  if (globalForDb.__recipesDb && globalForDb.__recipesDb.dbPath === dbPath) {
+    return globalForDb.__recipesDb
+  }
+
+  // Close previous connection if DATA_DIR changed (e.g. in tests)
+  if (globalForDb.__recipesDb) {
+    try {
+      globalForDb.__recipesDb.sqlite.close()
+    } catch {
+      // ignore
+    }
+  }
+
+  fs.mkdirSync(getDataDir(), { recursive: true })
+  fs.mkdirSync(getUploadsDir(), { recursive: true })
+  fs.mkdirSync(getBackupsDir(), { recursive: true })
+
+  const sqlite = new Database(dbPath)
+  initializeSchema(sqlite)
+  const db = drizzle(sqlite, { schema })
+
+  globalForDb.__recipesDb = { sqlite, db, dbPath }
+
+  // Start daily 3:00 AM backup scheduler outside of unit test runs
+  if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+    startBackupScheduler()
+  }
+
+  return globalForDb.__recipesDb
+}
+
+export function getDb(): AppDb {
+  return getDbConnection().db
+}
+
+export function getSqlite(): Database.Database {
+  return getDbConnection().sqlite
+}
+
+export function closeDbForTests(): void {
+  if (globalForDb.__recipesDb) {
+    try {
+      globalForDb.__recipesDb.sqlite.close()
+    } catch {
+      // ignore
+    }
+    globalForDb.__recipesDb = undefined
+  }
+}
+
+export function createTestDb(dbFilePath: string): DbSingleton {
+  fs.mkdirSync(path.dirname(dbFilePath), { recursive: true })
+  const sqlite = new Database(dbFilePath)
+  initializeSchema(sqlite)
+  const db = drizzle(sqlite, { schema })
+  return { sqlite, db, dbPath: dbFilePath }
+}

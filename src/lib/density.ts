@@ -1,0 +1,373 @@
+import type { Ingredient, MeasureMode } from './types'
+import { formatScaledQuantity, pluralizeCountIngredientName, pluralizeUnit } from './scaling'
+
+/**
+ * Grams per 1 US cup (236.588 mL) for ~85+ common pantry staples.
+ * Ordered with more specific terms checked before general ones.
+ */
+export interface DensityEntry {
+  gramsPerCup: number
+  keywords: string[]
+}
+
+export const PANTRY_DENSITY_TABLE: DensityEntry[] = [
+  // Flours, meals & starches
+  { gramsPerCup: 127, keywords: ['bread flour'] },
+  { gramsPerCup: 114, keywords: ['cake flour'] },
+  { gramsPerCup: 106, keywords: ['pastry flour'] },
+  { gramsPerCup: 128, keywords: ['whole wheat flour', 'whole-wheat flour'] },
+  { gramsPerCup: 96, keywords: ['almond flour', 'almond meal'] },
+  { gramsPerCup: 112, keywords: ['coconut flour'] },
+  { gramsPerCup: 120, keywords: ['self-rising flour', 'self rising flour'] },
+  { gramsPerCup: 102, keywords: ['rye flour'] },
+  { gramsPerCup: 92, keywords: ['oat flour'] },
+  { gramsPerCup: 120, keywords: ['all-purpose flour', 'all purpose flour', 'ap flour', 'flour'] },
+  { gramsPerCup: 128, keywords: ['cornstarch', 'corn starch'] },
+  { gramsPerCup: 120, keywords: ['tapioca starch', 'tapioca flour'] },
+  { gramsPerCup: 160, keywords: ['potato starch'] },
+  { gramsPerCup: 128, keywords: ['arrowroot'] },
+  { gramsPerCup: 140, keywords: ['jiffy', 'corn muffin mix', 'cornbread mix'] },
+  { gramsPerCup: 156, keywords: ['cornmeal', 'corn meal', 'polenta'] },
+  { gramsPerCup: 114, keywords: ['masa harina'] },
+  { gramsPerCup: 167, keywords: ['semolina'] },
+
+  // Sugars & sweeteners
+  { gramsPerCup: 115, keywords: ['powdered sugar', 'confectioners sugar', "confectioners' sugar", 'icing sugar'] },
+  { gramsPerCup: 213, keywords: ['brown sugar', 'light brown sugar', 'dark brown sugar', 'muscovado'] },
+  { gramsPerCup: 200, keywords: ['turbinado', 'demerara', 'raw sugar'] },
+  { gramsPerCup: 200, keywords: ['granulated sugar', 'white sugar', 'cane sugar', 'caster sugar', 'sugar'] },
+  { gramsPerCup: 340, keywords: ['honey'] },
+  { gramsPerCup: 312, keywords: ['maple syrup'] },
+  { gramsPerCup: 340, keywords: ['molasses'] },
+  { gramsPerCup: 312, keywords: ['corn syrup', 'golden syrup'] },
+  { gramsPerCup: 336, keywords: ['agave'] },
+
+  // Dairy & fats
+  { gramsPerCup: 227, keywords: ['butter', 'unsalted butter', 'salted butter', 'margarine'] },
+  { gramsPerCup: 230, keywords: ['sour cream', 'creme fraiche', 'crème fraîche'] },
+  { gramsPerCup: 238, keywords: ['heavy cream', 'whipping cream', 'heavy whipping cream'] },
+  { gramsPerCup: 242, keywords: ['half-and-half', 'half and half'] },
+  { gramsPerCup: 306, keywords: ['sweetened condensed milk', 'condensed milk'] },
+  { gramsPerCup: 252, keywords: ['evaporated milk'] },
+  { gramsPerCup: 240, keywords: ['coconut milk', 'coconut cream'] },
+  { gramsPerCup: 245, keywords: ['buttermilk', 'whole milk', 'skim milk', 'almond milk', 'oat milk', 'milk'] },
+  { gramsPerCup: 227, keywords: ['cream cheese', 'mascarpone'] },
+  { gramsPerCup: 245, keywords: ['greek yogurt', 'plain yogurt', 'yogurt'] },
+  { gramsPerCup: 246, keywords: ['ricotta'] },
+  { gramsPerCup: 225, keywords: ['cottage cheese'] },
+  { gramsPerCup: 100, keywords: ['parmesan', 'parmigiano', 'pecorino'] },
+  { gramsPerCup: 113, keywords: ['cheddar', 'mozzarella', 'monterey jack', 'gruyere', 'colby', 'swiss cheese', 'shredded cheese', 'grated cheese', 'cheese'] },
+  { gramsPerCup: 218, keywords: ['coconut oil'] },
+  { gramsPerCup: 216, keywords: ['olive oil', 'vegetable oil', 'canola oil', 'avocado oil', 'neutral oil', 'sesame oil', 'peanut oil', 'oil'] },
+  { gramsPerCup: 191, keywords: ['shortening', 'lard', 'crisco'] },
+  { gramsPerCup: 220, keywords: ['mayonnaise', 'mayo'] },
+
+  // Grains, oats, baking & dry goods
+  { gramsPerCup: 160, keywords: ['steel-cut oats', 'steel cut oats'] },
+  { gramsPerCup: 80, keywords: ['quick oats', 'instant oats'] },
+  { gramsPerCup: 90, keywords: ['rolled oats', 'old-fashioned oats', 'old fashioned oats', 'oats'] },
+  { gramsPerCup: 190, keywords: ['brown rice'] },
+  { gramsPerCup: 185, keywords: ['white rice', 'jasmine rice', 'basmati rice', 'arborio rice', 'rice'] },
+  { gramsPerCup: 170, keywords: ['quinoa'] },
+  { gramsPerCup: 175, keywords: ['couscous', 'farro', 'barley'] },
+  { gramsPerCup: 60, keywords: ['panko'] },
+  { gramsPerCup: 108, keywords: ['breadcrumbs', 'bread crumbs'] },
+  { gramsPerCup: 85, keywords: ['cocoa powder', 'dutch-process cocoa', 'unsweetened cocoa'] },
+  { gramsPerCup: 170, keywords: ['chocolate chips', 'chocolate chunks'] },
+  { gramsPerCup: 85, keywords: ['shredded coconut', 'flaked coconut'] },
+  { gramsPerCup: 258, keywords: ['peanut butter', 'almond butter', 'cashew butter', 'tahini', 'nutella'] },
+  { gramsPerCup: 120, keywords: ['walnuts', 'pecans'] },
+  { gramsPerCup: 142, keywords: ['almonds', 'cashews', 'peanuts', 'pistachios', 'hazelnuts', 'macadamia', 'pine nuts'] },
+  { gramsPerCup: 145, keywords: ['raisins', 'dried cranberries', 'craisins', 'dried cherries'] },
+
+  // Leaveners, salts & spices
+  { gramsPerCup: 192, keywords: ['baking powder'] },
+  { gramsPerCup: 220, keywords: ['baking soda', 'bicarbonate of soda'] },
+  { gramsPerCup: 144, keywords: ['kosher salt', 'flaky sea salt'] },
+  { gramsPerCup: 270, keywords: ['sea salt'] },
+  { gramsPerCup: 288, keywords: ['table salt', 'fine salt', 'salt'] },
+  { gramsPerCup: 144, keywords: ['active dry yeast', 'instant yeast', 'yeast'] },
+  { gramsPerCup: 208, keywords: ['vanilla extract', 'almond extract', 'vanilla'] },
+  { gramsPerCup: 125, keywords: ['cinnamon', 'nutmeg', 'cumin', 'paprika', 'chili powder', 'turmeric', 'ginger powder', 'garlic powder', 'onion powder', 'curry powder'] },
+
+  // Liquids, sauces & produce
+  { gramsPerCup: 237, keywords: ['water', 'boiling water', 'warm water', 'cold water'] },
+  { gramsPerCup: 240, keywords: ['chicken broth', 'beef broth', 'vegetable broth', 'chicken stock', 'beef stock', 'broth', 'stock'] },
+  { gramsPerCup: 255, keywords: ['soy sauce', 'tamari'] },
+  { gramsPerCup: 240, keywords: ['apple cider vinegar', 'rice vinegar', 'balsamic vinegar', 'white vinegar', 'red wine vinegar', 'vinegar'] },
+  { gramsPerCup: 244, keywords: ['lemon juice', 'lime juice', 'orange juice'] },
+  { gramsPerCup: 262, keywords: ['tomato paste'] },
+  { gramsPerCup: 245, keywords: ['tomato sauce', 'crushed tomatoes', 'marinara', 'passata'] },
+  { gramsPerCup: 250, keywords: ['salsa', 'enchilada sauce', 'bbq sauce', 'barbecue sauce'] },
+  { gramsPerCup: 255, keywords: ['ketchup', 'worcestershire'] },
+  { gramsPerCup: 250, keywords: ['dijon mustard', 'yellow mustard', 'mustard'] },
+  { gramsPerCup: 237, keywords: ['white wine', 'red wine', 'marsala', 'sherry', 'beer', 'coffee', 'espresso'] },
+  { gramsPerCup: 255, keywords: ['applesauce', 'apple sauce'] },
+  { gramsPerCup: 245, keywords: ['pumpkin puree', 'pumpkin purée'] },
+  { gramsPerCup: 225, keywords: ['mashed banana'] },
+  { gramsPerCup: 165, keywords: ['corn kernels', 'sweet corn', 'frozen corn', 'creamed corn'] },
+  { gramsPerCup: 145, keywords: ['peas', 'frozen peas', 'edamame'] },
+  { gramsPerCup: 172, keywords: ['black beans', 'pinto beans', 'kidney beans', 'chickpeas', 'garbanzo', 'white beans', 'lentils'] },
+  { gramsPerCup: 160, keywords: ['chopped onion', 'diced onion', 'onion'] },
+  { gramsPerCup: 120, keywords: ['chopped celery', 'celery'] },
+  { gramsPerCup: 128, keywords: ['chopped carrot', 'shredded carrot', 'carrots'] },
+  { gramsPerCup: 150, keywords: ['blueberries', 'raspberries', 'blackberries', 'strawberries', 'chopped apples'] },
+  { gramsPerCup: 30, keywords: ['baby spinach', 'spinach', 'arugula'] },
+  { gramsPerCup: 25, keywords: ['parsley', 'cilantro', 'basil', 'fresh herbs', 'dill', 'mint', 'chives'] },
+]
+
+/**
+ * Volume units expressed in US cups.
+ */
+const VOLUME_UNIT_TO_CUPS: Record<string, number> = {
+  cup: 1,
+  cups: 1,
+  c: 1,
+  tbsp: 1 / 16,
+  tbs: 1 / 16,
+  tablespoon: 1 / 16,
+  tablespoons: 1 / 16,
+  tsp: 1 / 48,
+  teaspoon: 1 / 48,
+  teaspoons: 1 / 48,
+  'fl oz': 1 / 8,
+  floz: 1 / 8,
+  'fluid ounce': 1 / 8,
+  'fluid ounces': 1 / 8,
+  pint: 2,
+  pints: 2,
+  pt: 2,
+  quart: 4,
+  quarts: 4,
+  qt: 4,
+  gallon: 16,
+  gallons: 16,
+  gal: 16,
+  ml: 1 / 236.588,
+  milliliter: 1 / 236.588,
+  milliliters: 1 / 236.588,
+  l: 1000 / 236.588,
+  liter: 1000 / 236.588,
+  liters: 1000 / 236.588,
+  stick: 0.5,
+  sticks: 0.5,
+}
+
+/**
+ * Direct mass units expressed in grams.
+ */
+const MASS_UNIT_TO_GRAMS: Record<string, number> = {
+  g: 1,
+  gram: 1,
+  grams: 1,
+  kg: 1000,
+  kilogram: 1000,
+  kilograms: 1000,
+  oz: 28.3495,
+  ounce: 28.3495,
+  ounces: 28.3495,
+  lb: 453.592,
+  lbs: 453.592,
+  pound: 453.592,
+  pounds: 453.592,
+}
+
+const GRAMS_PER_OUNCE = 28.3495
+
+export function lookupGramsPerCup(ingredientName: string): number | null {
+  const lower = ingredientName.toLowerCase().trim()
+  if (!lower) return null
+
+  // Exclude canned/boxed items if they slipped through without a container unit
+  for (const entry of PANTRY_DENSITY_TABLE) {
+    for (const kw of entry.keywords) {
+      if (lower === kw || lower.includes(kw)) {
+        return entry.gramsPerCup
+      }
+    }
+  }
+  return null
+}
+
+export interface WeightResolution {
+  grams: number
+  gramsMax: number | null
+  isEstimated: boolean
+}
+
+/**
+ * 3-tier weight resolution:
+ * 1. Explicit `weightGrams` stored on the ingredient row.
+ * 2. Direct mass unit (`g`, `kg`, `oz`, `lb`).
+ * 3. Built-in pantry density table for volume units (`cup`, `tbsp`, `tsp`, `ml`, `stick`, etc.).
+ * 4. Returns `null` for count-based / non-convertible items (graceful passthrough).
+ */
+export function resolveBaseWeightGrams(ingredient: {
+  quantity: number | null
+  quantityMax?: number | null
+  unit: string | null
+  weightGrams: number | null
+  weightIsEstimated?: boolean
+  name: string
+}): WeightResolution | null {
+  // Tier 1: Explicit weightGrams on row
+  if (ingredient.weightGrams != null && ingredient.weightGrams > 0) {
+    let gramsMax: number | null = null
+    if (
+      ingredient.quantity != null &&
+      ingredient.quantity > 0 &&
+      ingredient.quantityMax != null &&
+      ingredient.quantityMax > ingredient.quantity
+    ) {
+      gramsMax = (ingredient.weightGrams / ingredient.quantity) * ingredient.quantityMax
+    }
+    return {
+      grams: ingredient.weightGrams,
+      gramsMax,
+      isEstimated: Boolean(ingredient.weightIsEstimated),
+    }
+  }
+
+  if (ingredient.quantity == null || ingredient.quantity <= 0 || !ingredient.unit) {
+    return null
+  }
+
+  const unitLower = ingredient.unit.trim().toLowerCase()
+
+  // Tier 2: Direct mass unit
+  const massFactor = MASS_UNIT_TO_GRAMS[unitLower]
+  if (massFactor != null) {
+    return {
+      grams: ingredient.quantity * massFactor,
+      gramsMax:
+        ingredient.quantityMax != null && ingredient.quantityMax > ingredient.quantity
+          ? ingredient.quantityMax * massFactor
+          : null,
+      isEstimated: false,
+    }
+  }
+
+  // Tier 3: Built-in pantry density lookup for volume units
+  const cupsPerUnit = VOLUME_UNIT_TO_CUPS[unitLower]
+  if (cupsPerUnit != null) {
+    // "stick" only converts reliably for butter/margarine
+    if ((unitLower === 'stick' || unitLower === 'sticks') && !/butter|margarine/i.test(ingredient.name)) {
+      return null
+    }
+    const gramsPerCup = lookupGramsPerCup(ingredient.name)
+    if (gramsPerCup != null) {
+      const grams = ingredient.quantity * cupsPerUnit * gramsPerCup
+      const gramsMax =
+        ingredient.quantityMax != null && ingredient.quantityMax > ingredient.quantity
+          ? ingredient.quantityMax * cupsPerUnit * gramsPerCup
+          : null
+      return {
+        grams,
+        gramsMax,
+        isEstimated: true,
+      }
+    }
+  }
+
+  // Tier 4: Graceful passthrough
+  return null
+}
+
+function formatGramsValue(grams: number): string {
+  if (grams < 10) {
+    const rounded = Math.round(grams * 10) / 10
+    return `${rounded} g`
+  }
+  return `${Math.round(grams)} g`
+}
+
+function formatOuncesValue(grams: number): string {
+  const oz = grams / GRAMS_PER_OUNCE
+  if (oz < 10) {
+    return `${Number(oz.toFixed(1))} oz`
+  }
+  return `${Math.round(oz * 2) / 2} oz`
+}
+
+export interface FormattedIngredient {
+  amountText: string
+  nameText: string
+  noteText: string | null
+  isWeightMode: boolean
+  isEstimatedWeight: boolean
+}
+
+/**
+ * Formats an ingredient row according to multiplier and measureMode ('volume' | 'grams' | 'ounces').
+ */
+export function formatIngredientForDisplay(
+  ingredient: Pick<
+    Ingredient,
+    'quantity' | 'quantityMax' | 'unit' | 'weightGrams' | 'weightIsEstimated' | 'name' | 'note'
+  >,
+  multiplier: number,
+  measureMode: MeasureMode,
+): FormattedIngredient {
+  if (measureMode === 'grams' || measureMode === 'ounces') {
+    const resolved = resolveBaseWeightGrams(ingredient)
+    if (resolved) {
+      const scaledGrams = resolved.grams * multiplier
+      const scaledMax = resolved.gramsMax != null ? resolved.gramsMax * multiplier : null
+      const prefix = resolved.isEstimated ? '~' : ''
+
+      let amountText: string
+      if (measureMode === 'grams') {
+        const minStr = formatGramsValue(scaledGrams)
+        amountText =
+          scaledMax != null
+            ? `${prefix}${minStr.replace(/ g$/, '')}–${formatGramsValue(scaledMax)}`
+            : `${prefix}${minStr}`
+      } else {
+        const minStr = formatOuncesValue(scaledGrams)
+        amountText =
+          scaledMax != null
+            ? `${prefix}${minStr.replace(/ oz$/, '')}–${formatOuncesValue(scaledMax)}`
+            : `${prefix}${minStr}`
+      }
+
+      return {
+        amountText,
+        nameText: ingredient.name,
+        noteText: ingredient.note,
+        isWeightMode: true,
+        isEstimatedWeight: resolved.isEstimated,
+      }
+    }
+  }
+
+  // Volume / graceful passthrough
+  const qtyText = formatScaledQuantity(ingredient.quantity, ingredient.quantityMax, multiplier)
+  const effectiveAmount =
+    (ingredient.quantityMax ?? ingredient.quantity ?? 1) * multiplier
+
+  if (ingredient.unit) {
+    const unitText = pluralizeUnit(ingredient.unit, effectiveAmount)
+    const amountText = [qtyText, unitText].filter(Boolean).join(' ')
+    return {
+      amountText,
+      nameText: ingredient.name,
+      noteText: ingredient.note,
+      isWeightMode: false,
+      isEstimatedWeight: false,
+    }
+  }
+
+  // Unitless count item (e.g., "1 egg" -> "2 eggs")
+  const nameText =
+    ingredient.quantity != null
+      ? pluralizeCountIngredientName(ingredient.name, effectiveAmount)
+      : ingredient.name
+
+  return {
+    amountText: qtyText,
+    nameText,
+    noteText: ingredient.note,
+    isWeightMode: false,
+    isEstimatedWeight: false,
+  }
+}

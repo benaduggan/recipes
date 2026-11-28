@@ -1,0 +1,344 @@
+import { createServerFn } from '@tanstack/react-start'
+import { getRequestHeaders } from '@tanstack/react-start/server'
+import { z } from 'zod'
+import {
+  createComment,
+  createRecipe,
+  deleteComment,
+  deletePhoto,
+  generateShareToken,
+  getAppSettings,
+  getHomeContextForAi,
+  getRecipeById,
+  getRecipeByShareToken,
+  listAllTags,
+  listDeletedRecipes,
+  listRecipeRevisions,
+  listRecipes,
+  permanentlyDeleteRecipe,
+  promotePhotoToHero,
+  restoreDeletedRecipe,
+  restoreRecipeRevision,
+  revokeShareToken,
+  softDeleteRecipe,
+  updateAppSettings,
+  updateComment,
+  updateRecipe,
+  type RecipeSort,
+} from './recipes'
+import { listBackups, runSqliteBackup } from './backup'
+import { SAMPLE_RECIPES } from './db/seed'
+import { extractHeaderIdentity, resolveAuthorName } from './identity'
+import {
+  estimateWeightsWithAi,
+  extractRecipeWithAi,
+  suggestHighAltitudeWithAi,
+} from './ai'
+import { fetchRecipeUrlContent } from './url-fetcher'
+import { RecipeInputSchema } from '@/lib/types'
+
+export const getHeaderIdentityFn = createServerFn({ method: 'GET' }).handler(async () => {
+  const headers = getRequestHeaders()
+  const { name, email } = extractHeaderIdentity(headers)
+  return {
+    name,
+    email,
+    isAuthManaged: Boolean(name),
+  }
+})
+
+export const listRecipesFn = createServerFn({ method: 'GET' })
+  .validator(
+    z
+      .object({
+        q: z.string().optional(),
+        tags: z.array(z.string()).optional(),
+        sort: z.enum(['recent', 'cooked', 'alpha']).optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }) => {
+    const recipes = listRecipes({
+      q: data?.q,
+      tags: data?.tags,
+      sort: data?.sort as RecipeSort | undefined,
+    })
+    const allTags = listAllTags()
+    const settings = getAppSettings()
+    return { recipes, allTags, settings }
+  })
+
+export const getRecipeFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ id: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    const recipe = getRecipeById(data.id)
+    const settings = getAppSettings()
+    return { recipe, settings }
+  })
+
+export const getPublicShareRecipeFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ token: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    const recipe = getRecipeByShareToken(data.token)
+    const settings = getAppSettings()
+    return { recipe, altitudeFt: settings.defaultAltitudeFt }
+  })
+
+export const createRecipeFn = createServerFn({ method: 'POST' })
+  .validator(RecipeInputSchema)
+  .handler(async ({ data }) => {
+    const authorName = resolveAuthorName(getRequestHeaders(), data.authorName)
+    return createRecipe({ ...data, authorName })
+  })
+
+export const updateRecipeFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      id: z.string().min(1),
+      input: RecipeInputSchema,
+    }),
+  )
+  .handler(async ({ data }) => {
+    const authorName = resolveAuthorName(getRequestHeaders(), data.input.authorName)
+    return updateRecipe(data.id, { ...data.input, authorName })
+  })
+
+export const softDeleteRecipeFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string().min(1), authorName: z.string().optional() }))
+  .handler(async ({ data }) => {
+    const authorName = resolveAuthorName(getRequestHeaders(), data.authorName)
+    softDeleteRecipe(data.id, authorName)
+    return { ok: true }
+  })
+
+export const listDeletedRecipesFn = createServerFn({ method: 'GET' }).handler(async () => {
+  return listDeletedRecipes()
+})
+
+export const restoreDeletedRecipeFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    return restoreDeletedRecipe(data.id)
+  })
+
+export const permanentlyDeleteRecipeFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    await permanentlyDeleteRecipe(data.id)
+    return { ok: true }
+  })
+
+export const listRevisionsFn = createServerFn({ method: 'GET' })
+  .validator(z.object({ recipeId: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    const recipe = getRecipeById(data.recipeId)
+    const revisions = listRecipeRevisions(data.recipeId)
+    return { recipe, revisions }
+  })
+
+export const restoreRevisionFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      recipeId: z.string().min(1),
+      revisionId: z.string().min(1),
+      authorName: z.string().trim().min(1),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const authorName = resolveAuthorName(getRequestHeaders(), data.authorName)
+    return restoreRecipeRevision(data.recipeId, data.revisionId, authorName)
+  })
+
+export const generateShareTokenFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ recipeId: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    const token = generateShareToken(data.recipeId)
+    return { token }
+  })
+
+export const revokeShareTokenFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ recipeId: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    revokeShareToken(data.recipeId)
+    return { ok: true }
+  })
+
+export const listTagsFn = createServerFn({ method: 'GET' }).handler(async () => {
+  return listAllTags()
+})
+
+export const createCommentFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      recipeId: z.string().min(1),
+      authorName: z.string().trim().min(1).max(80),
+      body: z.string().trim().min(1).max(4000),
+      photoIds: z.array(z.string()).max(4).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const authorName = resolveAuthorName(getRequestHeaders(), data.authorName)
+    return createComment({ ...data, authorName })
+  })
+
+export const updateCommentFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      commentId: z.string().min(1),
+      body: z.string().trim().min(1).max(4000),
+      authorName: z.string().trim().min(1).max(80).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    return updateComment(data)
+  })
+
+export const deleteCommentFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ commentId: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    await deleteComment(data.commentId)
+    return { ok: true }
+  })
+
+export const deletePhotoFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ photoId: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    await deletePhoto(data.photoId)
+    return { ok: true }
+  })
+
+export const promotePhotoToHeroFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ recipeId: z.string().min(1), photoId: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    promotePhotoToHero(data.recipeId, data.photoId)
+    return { ok: true }
+  })
+
+export const getSettingsPageDataFn = createServerFn({ method: 'GET' }).handler(async () => {
+  return {
+    settings: getAppSettings(),
+    backups: listBackups(),
+  }
+})
+
+export const updateSettingsFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      defaultAltitudeFt: z.number().int().min(0).max(20000).optional(),
+      altitudeDefaultOn: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    return updateAppSettings(data)
+  })
+
+export const triggerBackupFn = createServerFn({ method: 'POST' }).handler(async () => {
+  const created = runSqliteBackup({ manual: true })
+  const backups = listBackups()
+  return { created, backups }
+})
+
+export const seedSampleRecipeFn = createServerFn({ method: 'POST' }).handler(async () => {
+  const existingTitles = new Set(listRecipes({}).map((r) => r.title))
+  const created = []
+  for (const sample of SAMPLE_RECIPES) {
+    if (!existingTitles.has(sample.title)) {
+      created.push(createRecipe(sample))
+    }
+  }
+  return created
+})
+
+export const getHomeAiContextFn = createServerFn({ method: 'GET' }).handler(async () => {
+  return getHomeContextForAi()
+})
+
+export const ingestRecipeAiFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      mode: z.enum(['text', 'url', 'photo']),
+      text: z.string().optional(),
+      url: z.string().optional(),
+      images: z.array(z.object({ dataUrl: z.string() })).max(4).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const existingTags = listAllTags().map((t) => t.name)
+    const settings = getAppSettings()
+
+    if (data.mode === 'url') {
+      if (!data.url?.trim()) throw new Error('Please enter a recipe URL')
+      const urlContent = await fetchRecipeUrlContent(data.url)
+      const extracted = await extractRecipeWithAi({
+        urlContent,
+        existingTags,
+        altitudeFt: settings.defaultAltitudeFt,
+      })
+      return { extracted, sourceUrl: urlContent.url }
+    }
+
+    if (data.mode === 'photo') {
+      if (!data.images || data.images.length === 0) {
+        throw new Error('Please upload at least one photo')
+      }
+      const extracted = await extractRecipeWithAi({
+        images: data.images,
+        existingTags,
+        altitudeFt: settings.defaultAltitudeFt,
+      })
+      return { extracted, sourceUrl: null }
+    }
+
+    if (!data.text?.trim()) {
+      throw new Error('Please paste recipe text')
+    }
+    const extracted = await extractRecipeWithAi({
+      text: data.text,
+      existingTags,
+      altitudeFt: settings.defaultAltitudeFt,
+    })
+    return { extracted, sourceUrl: null }
+  })
+
+export const estimateWeightsAiFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      ingredients: z.array(
+        z.object({
+          quantity: z.number().nullable(),
+          unit: z.string().nullable(),
+          name: z.string(),
+          note: z.string().nullable(),
+        }),
+      ),
+    }),
+  )
+  .handler(async ({ data }) => {
+    return estimateWeightsWithAi(data.ingredients)
+  })
+
+export const suggestAltitudeAiFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      title: z.string(),
+      ovenTempF: z.number().int().nullable(),
+      cookTimeMin: z.number().int().nullable(),
+      panSize: z.string().nullable(),
+      ingredients: z.array(
+        z.object({
+          quantity: z.number().nullable(),
+          unit: z.string().nullable(),
+          name: z.string(),
+          note: z.string().nullable(),
+        }),
+      ),
+      steps: z.array(z.string()),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const settings = getAppSettings()
+    return suggestHighAltitudeWithAi({
+      ...data,
+      altitudeFt: settings.defaultAltitudeFt,
+    })
+  })

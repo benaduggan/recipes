@@ -1,0 +1,226 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { closeDbForTests, getSqlite } from '@/server/db'
+import { SAMPLE_CORN_CASSEROLE, SAMPLE_RECIPES } from '@/server/db/seed'
+import { extractHeaderIdentity, resolveAuthorName } from '@/server/identity'
+import {
+  addPhotoRecord,
+  createComment,
+  createRecipe,
+  deleteComment,
+  generateShareToken,
+  getAppSettings,
+  getHomeContextForAi,
+  getRecipeById,
+  getRecipeByShareToken,
+  getScopedSharePhoto,
+  listDeletedRecipes,
+  listRecipeRevisions,
+  listRecipes,
+  permanentlyDeleteRecipe,
+  promotePhotoToHero,
+  restoreDeletedRecipe,
+  restoreRecipeRevision,
+  revokeShareToken,
+  softDeleteRecipe,
+  updateAppSettings,
+  updateRecipe,
+} from '@/server/recipes'
+import {
+  listBackups,
+  msUntilNextWeeklyBackup,
+  pruneOldBackups,
+  runSqliteBackup,
+} from '@/server/backup'
+
+describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () => {
+  let tmpDir: string
+
+  beforeAll(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'recipes-test-'))
+    process.env.DATA_DIR = tmpDir
+    closeDbForTests()
+  })
+
+  afterAll(() => {
+    closeDbForTests()
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  it('runs SQLite in WAL mode', () => {
+    const sqlite = getSqlite()
+    const mode = sqlite.pragma('journal_mode', { simple: true })
+    expect(String(mode).toLowerCase()).toBe('wal')
+  })
+
+  it('creates, searches via FTS5, filters by multiple tags, updates with revision snapshots, and restores', () => {
+    const created = createRecipe(SAMPLE_CORN_CASSEROLE)
+    expect(created.id).toContain('corn-casserole')
+    expect(created.ingredients).toHaveLength(SAMPLE_CORN_CASSEROLE.ingredients.length)
+    expect(created.tags.map((t) => t.name)).toContain('holiday')
+
+    // FTS5 ingredient search
+    const jiffyMatches = listRecipes({ q: 'jiffy' })
+    expect(jiffyMatches.map((r) => r.id)).toContain(created.id)
+
+    const sourCreamMatches = listRecipes({ q: 'sour cream' })
+    expect(sourCreamMatches.map((r) => r.id)).toContain(created.id)
+
+    // Multi-tag AND filter
+    expect(listRecipes({ tags: ['holiday', 'vegetarian'] }).map((r) => r.id)).toContain(
+      created.id,
+    )
+    expect(listRecipes({ tags: ['holiday', 'nonexistent'] })).toHaveLength(0)
+
+    // Update recipe -> snapshot saved before edit
+    const updated = updateRecipe(created.id, {
+      ...SAMPLE_CORN_CASSEROLE,
+      title: 'Grandma Sweet Corn Pudding',
+      servings: 10,
+      authorName: 'Alex',
+    })
+    expect(updated.title).toBe('Grandma Sweet Corn Pudding')
+    expect(updated.servings).toBe(10)
+
+    const revisions = listRecipeRevisions(created.id)
+    expect(revisions).toHaveLength(1)
+    expect(revisions[0].editedBy).toBe('Alex')
+
+    // Restore original version -> creates a 2nd snapshot so nothing is lost
+    const restored = restoreRecipeRevision(created.id, revisions[0].id, 'Ben')
+    expect(restored.title).toBe(SAMPLE_CORN_CASSEROLE.title)
+    expect(restored.servings).toBe(8)
+    expect(listRecipeRevisions(created.id)).toHaveLength(2)
+  })
+
+  it('enforces strict share-link isolation and scoped media checks', async () => {
+    const r1 = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      title: 'Shared Recipe One',
+      authorName: 'Ellie',
+    })
+    const r2 = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      title: 'Private Recipe Two',
+      authorName: 'Ellie',
+    })
+
+    const galleryPhoto = addPhotoRecord({
+      recipeId: r1.id,
+      filePath: '2026-11/g1.webp',
+      thumbPath: '2026-11/g1-thumb.webp',
+      uploadedBy: 'Ellie',
+      setAsHero: true,
+    })
+
+    const otherPhoto = addPhotoRecord({
+      recipeId: r2.id,
+      filePath: '2026-11/g2.webp',
+      thumbPath: '2026-11/g2-thumb.webp',
+      uploadedBy: 'Ellie',
+    })
+
+    const comment = createComment({
+      recipeId: r1.id,
+      authorName: 'Sam',
+      body: 'Turned out delicious!',
+    })
+    const commentPhoto = addPhotoRecord({
+      recipeId: r1.id,
+      commentId: comment.id,
+      filePath: '2026-11/c1.webp',
+      thumbPath: '2026-11/c1-thumb.webp',
+      uploadedBy: 'Sam',
+    })
+
+    // Private by default
+    expect(r1.shareToken).toBeNull()
+
+    const token = generateShareToken(r1.id)
+    expect(token.length).toBeGreaterThanOrEqual(20)
+
+    const shared = getRecipeByShareToken(token)
+    expect(shared).not.toBeNull()
+    expect(shared!.id).toBe(r1.id)
+    expect(shared!.comments).toHaveLength(0)
+
+    // Scoped media checks
+    expect(getScopedSharePhoto(token, galleryPhoto.id)?.id).toBe(galleryPhoto.id)
+    expect(getScopedSharePhoto(token, commentPhoto.id)).toBeNull()
+    expect(getScopedSharePhoto(token, otherPhoto.id)).toBeNull()
+    expect(getScopedSharePhoto('invalid-token-123456', galleryPhoto.id)).toBeNull()
+
+    // Promoting comment photo to hero preserves it even if comment is deleted
+    promotePhotoToHero(r1.id, commentPhoto.id)
+    await deleteComment(comment.id)
+    expect(getRecipeById(r1.id)?.heroPhotoId).toBe(commentPhoto.id)
+
+    // Revoking token immediately blocks access
+    revokeShareToken(r1.id)
+    expect(getRecipeByShareToken(token)).toBeNull()
+    expect(getScopedSharePhoto(token, galleryPhoto.id)).toBeNull()
+  })
+
+  it('supports soft delete, Trash restore, permanent delete, settings, AI home index, and VACUUM INTO backups', async () => {
+    const rec = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      title: 'Trashable Soup',
+      authorName: 'Ben',
+    })
+
+    softDeleteRecipe(rec.id, 'Ben')
+    expect(getRecipeById(rec.id)).toBeNull()
+    expect(listRecipes({ q: 'Trashable' })).toHaveLength(0)
+    expect(listDeletedRecipes().map((r) => r.id)).toContain(rec.id)
+
+    restoreDeletedRecipe(rec.id)
+    expect(getRecipeById(rec.id)?.title).toBe('Trashable Soup')
+    expect(listRecipes({ q: 'Trashable' }).map((r) => r.id)).toContain(rec.id)
+
+    // Home AI context
+    const homeCtx = getHomeContextForAi()
+    expect(homeCtx.kind).toBe('home')
+    expect(homeCtx.recipes.length).toBeGreaterThan(0)
+
+    // Settings persistence (high-altitude mode defaults OFF)
+    expect(getAppSettings().altitudeDefaultOn).toBe(false)
+    updateAppSettings({ defaultAltitudeFt: 5280, altitudeDefaultOn: true })
+    expect(getAppSettings().defaultAltitudeFt).toBe(5280)
+    expect(getAppSettings().altitudeDefaultOn).toBe(true)
+
+    // Online SQLite backup via VACUUM INTO + weekly schedule + retention pruning
+    const b1 = runSqliteBackup({ manual: true })
+    expect(b1.sizeBytes).toBeGreaterThan(0)
+    expect(listBackups().some((b) => b.filename === b1.filename)).toBe(true)
+    expect(pruneOldBackups(12)).toBe(0)
+    const nextWeekly = msUntilNextWeeklyBackup(new Date('2026-11-28T12:00:00'))
+    expect(nextWeekly).toBeGreaterThan(0)
+    expect(nextWeekly).toBeLessThanOrEqual(7 * 24 * 60 * 60 * 1000)
+
+    // Caddy auth header identity takes precedence over client fallback
+    const headers = new Headers({
+      'x-token-user-name': 'Ben Duggan',
+      'x-token-user-email': 'benaduggan@gmail.com',
+    })
+    expect(extractHeaderIdentity(headers)).toEqual({
+      name: 'Ben Duggan',
+      email: 'benaduggan@gmail.com',
+    })
+    expect(resolveAuthorName(headers, 'Spoofed')).toBe('Ben Duggan')
+    expect(resolveAuthorName(new Headers(), 'Local Dev')).toBe('Local Dev')
+
+    // All 4 sample family recipes can be seeded cleanly
+    expect(SAMPLE_RECIPES).toHaveLength(4)
+    for (const sample of SAMPLE_RECIPES) {
+      const inserted = createRecipe(sample)
+      expect(inserted.ingredients.length).toBeGreaterThan(0)
+      expect(inserted.steps.length).toBeGreaterThan(0)
+    }
+
+    // Permanent delete
+    await permanentlyDeleteRecipe(rec.id)
+    expect(getRecipeById(rec.id, { includeDeleted: true })).toBeNull()
+  })
+})

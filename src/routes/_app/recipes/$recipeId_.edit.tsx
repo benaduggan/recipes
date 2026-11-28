@@ -1,0 +1,76 @@
+import React from 'react'
+import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
+import { ArrowLeft } from 'lucide-react'
+import { RecipeEditor } from '@/components/RecipeEditor'
+import { getRecipeFn, listTagsFn, updateRecipeFn } from '@/server/fns'
+import type { RecipeInput } from '@/lib/types'
+
+export const Route = createFileRoute('/_app/recipes/$recipeId_/edit')({
+  loader: async ({ params }) => {
+    const [{ recipe, settings }, tags] = await Promise.all([
+      getRecipeFn({ data: { id: params.recipeId } }),
+      listTagsFn(),
+    ])
+    return { recipe, settings, tags }
+  },
+  component: EditRecipePage,
+})
+
+function EditRecipePage() {
+  const { recipe, settings, tags } = Route.useLoaderData()
+  const navigate = useNavigate()
+  const router = useRouter()
+
+  if (!recipe) {
+    return (
+      <div className="recipe-paper rounded-3xl p-8 text-center">
+        <h1 className="font-display text-2xl font-semibold text-espresso">Recipe not found</h1>
+        <Link
+          to="/"
+          className="mt-4 inline-block rounded-xl bg-espresso px-4 py-2 text-sm font-semibold text-paper"
+        >
+          Back to Recipe Box
+        </Link>
+      </div>
+    )
+  }
+
+  const handleUpdate = async (input: RecipeInput) => {
+    await updateRecipeFn({ data: { id: recipe.id, input } })
+    await router.invalidate()
+    await navigate({ to: '/recipes/$recipeId', params: { recipeId: recipe.id } })
+  }
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <Link
+          to="/recipes/$recipeId"
+          params={{ recipeId: recipe.id }}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-espresso-muted hover:text-rust"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to {recipe.title}
+        </Link>
+        <h1 className="mt-1 font-display text-3xl font-semibold text-espresso">
+          Edit Recipe
+        </h1>
+        <p className="text-xs text-espresso-muted">
+          A full snapshot of the previous version is automatically saved to History before updating.
+        </p>
+      </div>
+
+      <RecipeEditor
+        mode="edit"
+        existingRecipe={recipe}
+        existingTags={tags}
+        altitudeFt={settings.defaultAltitudeFt}
+        onSubmit={handleUpdate}
+        onPhotosChanged={() => router.invalidate()}
+        onCancel={() =>
+          navigate({ to: '/recipes/$recipeId', params: { recipeId: recipe.id } })
+        }
+      />
+    </div>
+  )
+}

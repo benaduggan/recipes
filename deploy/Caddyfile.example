@@ -1,0 +1,30 @@
+# Example Caddyfile for recipes.digdug.dev with defense-in-depth public share links.
+#
+# All authenticated app routes, server functions (/_serverFn/*), uploads (/api/uploads/*),
+# and AI endpoints (/api/ai/*) stay strictly behind Caddy authentication.
+# ONLY read-only GET/HEAD requests for /share/*, /api/share-media/*, and static assets
+# bypass authentication.
+
+recipes.digdug.dev {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+
+	@public_share {
+		method GET HEAD
+		path /share/* /api/share-media/* /assets/* /icons/* /manifest.json /favicon.svg /robots.txt
+	}
+
+	handle @public_share {
+		reverse_proxy home-server-1:3110
+	}
+
+	handle {
+		authorize with google_auth
+		reverse_proxy home-server-1:3110
+	}
+}

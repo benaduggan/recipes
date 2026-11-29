@@ -1,10 +1,7 @@
 import React, { useRef, useState } from 'react'
 import {
-  ArrowDown,
-  ArrowUp,
   BookOpen,
   Camera,
-  GripVertical,
   Loader2,
   Martini,
   Minus,
@@ -19,34 +16,27 @@ import {
 } from 'lucide-react'
 import type { Photo, Recipe, RecipeInput, RecipeType, Tag } from '@/lib/types'
 import { parseIngredientLine } from '@/lib/ingredient-parser'
+import {
+  hydrateIngredientItems,
+  hydrateStepItems,
+  makeEditorLocalId,
+  parseQuantityInput,
+  serializeIngredientItems,
+  serializeStepItems,
+  type IngredientListItem,
+  type IngredientRowItem,
+  type StepListItem,
+} from '@/lib/editor-lists'
 import { cn } from '@/lib/utils'
 import { useAppContext } from './AppContext'
+import { SortableIngredientList } from './SortableIngredientList'
+import { SortableStepList } from './SortableStepList'
 import {
   deletePhotoFn,
   estimateWeightsAiFn,
   promotePhotoToHeroFn,
   suggestAltitudeAiFn,
 } from '@/server/fns'
-
-export interface IngredientDraftRow {
-  localId: string
-  sectionHeader: string
-  quantity: string
-  quantityMax: string
-  unit: string
-  weightGrams: string
-  weightIsEstimated: boolean
-  name: string
-  note: string
-  badge: string
-  altitudeNote: string
-}
-
-export interface StepDraftRow {
-  localId: string
-  sectionHeader: string
-  body: string
-}
 
 export interface RecipeEditorInitialData {
   recipeType?: RecipeType
@@ -99,34 +89,6 @@ interface RecipeEditorProps {
   onCancel?: () => void
 }
 
-function makeLocalId() {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-}
-
-function emptyIngredient(): IngredientDraftRow {
-  return {
-    localId: makeLocalId(),
-    sectionHeader: '',
-    quantity: '',
-    quantityMax: '',
-    unit: '',
-    weightGrams: '',
-    weightIsEstimated: false,
-    name: '',
-    note: '',
-    badge: '',
-    altitudeNote: '',
-  }
-}
-
-function emptyStep(): StepDraftRow {
-  return {
-    localId: makeLocalId(),
-    sectionHeader: '',
-    body: '',
-  }
-}
-
 export function RecipeEditor({
   mode,
   existingRecipe,
@@ -175,38 +137,16 @@ export function RecipeEditor({
   )
   const [altitudeNotes, setAltitudeNotes] = useState(seed?.altitudeNotes ?? '')
 
-  // Ingredients
-  const [ingredients, setIngredients] = useState<IngredientDraftRow[]>(() => {
-    const src = seed?.ingredients ?? []
-    if (src.length === 0) return [emptyIngredient()]
-    return src.map((ing) => ({
-      localId: makeLocalId(),
-      sectionHeader: ing.sectionHeader ?? '',
-      quantity: ing.quantity != null ? String(ing.quantity) : '',
-      quantityMax: ing.quantityMax != null ? String(ing.quantityMax) : '',
-      unit: ing.unit ?? '',
-      weightGrams: ing.weightGrams != null ? String(ing.weightGrams) : '',
-      weightIsEstimated: Boolean(ing.weightIsEstimated),
-      name: ing.name ?? '',
-      note: ing.note ?? '',
-      badge: ing.badge ?? '',
-      altitudeNote: ing.altitudeNote ?? '',
-    }))
-  })
+  // Ingredients (interleaved section headers + ingredient rows)
+  const [ingredientItems, setIngredientItems] = useState<IngredientListItem[]>(() =>
+    hydrateIngredientItems(seed?.ingredients ?? []),
+  )
   const [quickAddText, setQuickAddText] = useState('')
-  const [dragIngIdx, setDragIngIdx] = useState<number | null>(null)
 
-  // Steps
-  const [steps, setSteps] = useState<StepDraftRow[]>(() => {
-    const src = seed?.steps ?? []
-    if (src.length === 0) return [emptyStep()]
-    return src.map((s) => ({
-      localId: makeLocalId(),
-      sectionHeader: s.sectionHeader ?? '',
-      body: s.body ?? '',
-    }))
-  })
-  const [dragStepIdx, setDragStepIdx] = useState<number | null>(null)
+  // Steps (interleaved section headers + instruction steps)
+  const [stepItems, setStepItems] = useState<StepListItem[]>(() =>
+    hydrateStepItems(seed?.steps ?? []),
+  )
 
   // Tags
   const [selectedTags, setSelectedTags] = useState<string[]>(() => {
@@ -258,11 +198,11 @@ export function RecipeEditor({
       .filter(Boolean)
     if (lines.length === 0) return
 
-    const parsed: IngredientDraftRow[] = lines.map((line) => {
+    const parsed: IngredientRowItem[] = lines.map((line) => {
       const p = parseIngredientLine(line, { recipeType })
       return {
-        localId: makeLocalId(),
-        sectionHeader: '',
+        kind: 'ingredient',
+        localId: makeEditorLocalId('ing'),
         quantity: p.quantity != null ? String(Number(p.quantity.toFixed(3))) : '',
         quantityMax: p.quantityMax != null ? String(Number(p.quantityMax.toFixed(3))) : '',
         unit: p.unit ?? '',
@@ -275,19 +215,11 @@ export function RecipeEditor({
       }
     })
 
-    setIngredients((prev) => {
-      const nonEmpty = prev.filter((r) => r.name.trim() !== '')
+    setIngredientItems((prev) => {
+      const nonEmpty = prev.filter((item) => item.kind === 'section' || item.name.trim() !== '')
       return [...nonEmpty, ...parsed]
     })
     setQuickAddText('')
-  }
-
-  const moveItem = <T,>(arr: T[], from: number, to: number): T[] => {
-    if (to < 0 || to >= arr.length) return arr
-    const copy = [...arr]
-    const [moved] = copy.splice(from, 1)
-    copy.splice(to, 0, moved)
-    return copy
   }
 
   const addTag = (raw: string) => {
@@ -313,7 +245,10 @@ export function RecipeEditor({
     .slice(0, 10)
 
   const handleEstimateWeightsAi = async () => {
-    const validRows = ingredients.filter((i) => i.name.trim())
+    const ingRows = ingredientItems.filter(
+      (i): i is IngredientRowItem => i.kind === 'ingredient',
+    )
+    const validRows = ingRows.filter((i) => i.name.trim())
     if (validRows.length === 0) return
     setEstimatingWeights(true)
     setError(null)
@@ -321,24 +256,31 @@ export function RecipeEditor({
     try {
       const estimates = await estimateWeightsAiFn({
         data: {
-          ingredients: ingredients.map((i) => ({
-            quantity: i.quantity ? Number(i.quantity) : null,
+          ingredients: ingRows.map((i) => ({
+            quantity: parseQuantityInput(i.quantity),
             unit: i.unit.trim() || null,
             name: i.name.trim(),
             note: i.note.trim() || null,
           })),
         },
       })
-      const estMap = new Map(estimates.map((e) => [e.index, e.weightGrams]))
+      const estByLocalId = new Map<string, number>()
+      for (const e of estimates) {
+        const target = ingRows[e.index]
+        if (target && e.weightGrams != null && e.weightGrams > 0) {
+          estByLocalId.set(target.localId, e.weightGrams)
+        }
+      }
       let filled = 0
-      setIngredients((prev) =>
-        prev.map((row, idx) => {
-          const g = estMap.get(idx)
+      setIngredientItems((prev) =>
+        prev.map((item) => {
+          if (item.kind !== 'ingredient') return item
+          const g = estByLocalId.get(item.localId)
           if (g != null && g > 0) {
             filled += 1
-            return { ...row, weightGrams: String(Math.round(g)), weightIsEstimated: true }
+            return { ...item, weightGrams: String(Math.round(g)), weightIsEstimated: true }
           }
-          return row
+          return item
         }),
       )
       setAiBanner(`AI estimated gram weights for ${filled} ingredient(s).`)
@@ -350,6 +292,9 @@ export function RecipeEditor({
   }
 
   const handleSuggestAltitudeAi = async () => {
+    const ingRows = ingredientItems.filter(
+      (i): i is IngredientRowItem => i.kind === 'ingredient',
+    )
     setSuggestingAltitude(true)
     setError(null)
     setAiBanner(null)
@@ -360,13 +305,16 @@ export function RecipeEditor({
           ovenTempF: ovenTempF ? Number(ovenTempF) : null,
           cookTimeMin: cookTimeMin ? Number(cookTimeMin) : null,
           panSize: panSize.trim() || null,
-          ingredients: ingredients.map((i) => ({
-            quantity: i.quantity ? Number(i.quantity) : null,
+          ingredients: ingRows.map((i) => ({
+            quantity: parseQuantityInput(i.quantity),
             unit: i.unit.trim() || null,
             name: i.name.trim(),
             note: i.note.trim() || null,
           })),
-          steps: steps.map((s) => s.body.trim()).filter(Boolean),
+          steps: stepItems
+            .filter((s) => s.kind === 'step')
+            .map((s) => s.body.trim())
+            .filter(Boolean),
         },
       })
 
@@ -381,13 +329,18 @@ export function RecipeEditor({
         setAltitudeNotes(suggestion.altitudeNotes)
       }
 
-      const adjMap = new Map(
-        suggestion.ingredientAdjustments.map((a) => [a.index, a.altitudeNote]),
-      )
-      setIngredients((prev) =>
-        prev.map((row, idx) => {
-          const note = adjMap.get(idx)
-          return note ? { ...row, altitudeNote: note } : row
+      const adjByLocalId = new Map<string, string>()
+      for (const a of suggestion.ingredientAdjustments) {
+        const target = ingRows[a.index]
+        if (target && a.altitudeNote) {
+          adjByLocalId.set(target.localId, a.altitudeNote)
+        }
+      }
+      setIngredientItems((prev) =>
+        prev.map((item) => {
+          if (item.kind !== 'ingredient') return item
+          const note = adjByLocalId.get(item.localId)
+          return note ? { ...item, altitudeNote: note } : item
         }),
       )
       setAiBanner(`Populated high-altitude adjustments for ${altitudeFt.toLocaleString()} ft.`)
@@ -472,29 +425,8 @@ export function RecipeEditor({
     )
     if (!name) return
 
-    const cleanedIngredients = ingredients
-      .filter((row) => row.name.trim() !== '')
-      .map((row, idx) => ({
-        sortOrder: idx,
-        sectionHeader: row.sectionHeader.trim() || null,
-        quantity: row.quantity.trim() ? Number(row.quantity) : null,
-        quantityMax: row.quantityMax.trim() ? Number(row.quantityMax) : null,
-        unit: row.unit.trim() || null,
-        weightGrams: row.weightGrams.trim() ? Number(row.weightGrams) : null,
-        weightIsEstimated: row.weightIsEstimated,
-        name: row.name.trim(),
-        note: row.note.trim() || null,
-        badge: row.badge.trim() || null,
-        altitudeNote: row.altitudeNote.trim() || null,
-      }))
-
-    const cleanedSteps = steps
-      .filter((row) => row.body.trim() !== '')
-      .map((row, idx) => ({
-        sortOrder: idx,
-        sectionHeader: row.sectionHeader.trim() || null,
-        body: row.body.trim(),
-      }))
+    const cleanedIngredients = serializeIngredientItems(ingredientItems)
+    const cleanedSteps = serializeStepItems(stepItems)
 
     const payload: RecipeInput = {
       recipeType,
@@ -1004,288 +936,30 @@ export function RecipeEditor({
           </div>
         </div>
 
-        {/* Ingredient Rows */}
-        <div className="space-y-3">
-          {ingredients.map((row, idx) => (
-            <div
-              key={row.localId}
-              draggable
-              onDragStart={() => setDragIngIdx(idx)}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={() => {
-                if (dragIngIdx !== null && dragIngIdx !== idx) {
-                  setIngredients((prev) => moveItem(prev, dragIngIdx, idx))
-                }
-                setDragIngIdx(null)
-              }}
-              className="rounded-2xl border border-border-warm bg-cream/35 p-3"
-            >
-              <div className="flex items-start gap-2">
-                <div className="flex flex-col items-center gap-0.5 pt-1 text-espresso-muted">
-                  <GripVertical className="h-4 w-4 cursor-grab" />
-                  <button
-                    type="button"
-                    disabled={idx === 0}
-                    onClick={() => setIngredients((prev) => moveItem(prev, idx, idx - 1))}
-                    className="rounded p-0.5 hover:bg-cream-deep disabled:opacity-25"
-                    aria-label="Move ingredient up"
-                  >
-                    <ArrowUp className="h-3 w-3" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={idx === ingredients.length - 1}
-                    onClick={() => setIngredients((prev) => moveItem(prev, idx, idx + 1))}
-                    className="rounded p-0.5 hover:bg-cream-deep disabled:opacity-25"
-                    aria-label="Move ingredient down"
-                  >
-                    <ArrowDown className="h-3 w-3" />
-                  </button>
-                </div>
-
-                <div className="grid flex-1 gap-2 sm:grid-cols-12">
-                  <input
-                    type="number"
-                    step="any"
-                    placeholder="Qty"
-                    value={row.quantity}
-                    onChange={(e) =>
-                      setIngredients((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, quantity: e.target.value } : r)),
-                      )
-                    }
-                    className="rounded-lg border border-border-warm bg-paper px-2.5 py-1.5 text-sm sm:col-span-2"
-                  />
-                  <input
-                    type="text"
-                    placeholder={isDrink ? 'Unit (fl oz, dash)' : 'Unit (cup, tbsp)'}
-                    value={row.unit}
-                    onChange={(e) =>
-                      setIngredients((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, unit: e.target.value } : r)),
-                      )
-                    }
-                    className="rounded-lg border border-border-warm bg-paper px-2.5 py-1.5 text-sm sm:col-span-2"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Ingredient name *"
-                    value={row.name}
-                    onChange={(e) =>
-                      setIngredients((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r)),
-                      )
-                    }
-                    className="rounded-lg border border-border-warm bg-paper px-2.5 py-1.5 text-sm font-medium sm:col-span-4"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Prep note (melted, diced)"
-                    value={row.note}
-                    onChange={(e) =>
-                      setIngredients((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, note: e.target.value } : r)),
-                      )
-                    }
-                    className="rounded-lg border border-border-warm bg-paper px-2.5 py-1.5 text-sm sm:col-span-2"
-                  />
-                  <div className="relative sm:col-span-2">
-                    <input
-                      type="number"
-                      step="any"
-                      placeholder="Weight"
-                      value={row.weightGrams}
-                      onChange={(e) =>
-                        setIngredients((prev) =>
-                          prev.map((r, i) =>
-                            i === idx
-                              ? { ...r, weightGrams: e.target.value, weightIsEstimated: false }
-                              : r,
-                          ),
-                        )
-                      }
-                      className="w-full rounded-lg border border-border-warm bg-paper py-1.5 pl-2.5 pr-6 text-sm"
-                    />
-                    <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-espresso-muted">
-                      g
-                    </span>
-                  </div>
-
-                  {/* Secondary optional fields row */}
-                  <input
-                    type="text"
-                    placeholder={
-                      isDrink ? 'Section (e.g. Optional & Garnish)' : 'Section header (optional)'
-                    }
-                    value={row.sectionHeader}
-                    onChange={(e) =>
-                      setIngredients((prev) =>
-                        prev.map((r, i) =>
-                          i === idx ? { ...r, sectionHeader: e.target.value } : r,
-                        ),
-                      )
-                    }
-                    className={cn(
-                      'rounded-lg border border-border-warm/70 bg-paper/70 px-2.5 py-1 text-xs',
-                      isDrink ? 'sm:col-span-6' : 'sm:col-span-4',
-                    )}
-                  />
-                  <input
-                    type="text"
-                    placeholder={
-                      isDrink ? 'Badge (e.g. Optional)' : 'Badge (e.g. Vegetarian variant)'
-                    }
-                    value={row.badge}
-                    onChange={(e) =>
-                      setIngredients((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, badge: e.target.value } : r)),
-                      )
-                    }
-                    className={cn(
-                      'rounded-lg border border-border-warm/70 bg-paper/70 px-2.5 py-1 text-xs',
-                      isDrink ? 'sm:col-span-6' : 'sm:col-span-4',
-                    )}
-                  />
-                  {!isDrink && (
-                    <input
-                      type="text"
-                      placeholder="High-altitude adjustment (optional)"
-                      value={row.altitudeNote}
-                      onChange={(e) =>
-                        setIngredients((prev) =>
-                          prev.map((r, i) =>
-                            i === idx ? { ...r, altitudeNote: e.target.value } : r,
-                          ),
-                        )
-                      }
-                      className="rounded-lg border border-alpine/30 bg-alpine-soft/40 px-2.5 py-1 text-xs sm:col-span-4"
-                    />
-                  )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    setIngredients((prev) =>
-                      prev.length > 1 ? prev.filter((_, i) => i !== idx) : [emptyIngredient()],
-                    )
-                  }
-                  className="rounded-lg p-1.5 text-espresso-muted hover:bg-rust-soft hover:text-rust"
-                  aria-label="Remove ingredient"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setIngredients((prev) => [...prev, emptyIngredient()])}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-dashed border-border-warm bg-cream/40 px-4 py-2 text-xs font-semibold text-espresso-soft hover:border-rust hover:text-espresso"
-        >
-          <Plus className="h-4 w-4" />
-          Add Ingredient Row
-        </button>
+        {/* Card-like WYSIWYG Sortable Ingredient List */}
+        <SortableIngredientList
+          items={ingredientItems}
+          isDrink={isDrink}
+          onChange={setIngredientItems}
+        />
       </section>
 
       {/* Structured Steps Card */}
       <section className="recipe-paper rounded-3xl p-5 sm:p-7">
-        <h2 className="mb-4 font-display text-xl font-semibold text-espresso">
-          Instructions
-        </h2>
-
-        <div className="space-y-3">
-          {steps.map((step, idx) => (
-            <div
-              key={step.localId}
-              draggable
-              onDragStart={() => setDragStepIdx(idx)}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={() => {
-                if (dragStepIdx !== null && dragStepIdx !== idx) {
-                  setSteps((prev) => moveItem(prev, dragStepIdx, idx))
-                }
-                setDragStepIdx(null)
-              }}
-              className="flex items-start gap-2.5 rounded-2xl border border-border-warm bg-cream/35 p-3"
-            >
-              <div className="flex flex-col items-center gap-1 pt-1 text-espresso-muted">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-espresso font-display text-xs font-semibold text-paper">
-                  {idx + 1}
-                </span>
-                <button
-                  type="button"
-                  disabled={idx === 0}
-                  onClick={() => setSteps((prev) => moveItem(prev, idx, idx - 1))}
-                  className="rounded p-0.5 hover:bg-cream-deep disabled:opacity-25"
-                  aria-label="Move step up"
-                >
-                  <ArrowUp className="h-3 w-3" />
-                </button>
-                <button
-                  type="button"
-                  disabled={idx === steps.length - 1}
-                  onClick={() => setSteps((prev) => moveItem(prev, idx, idx + 1))}
-                  className="rounded p-0.5 hover:bg-cream-deep disabled:opacity-25"
-                  aria-label="Move step down"
-                >
-                  <ArrowDown className="h-3 w-3" />
-                </button>
-              </div>
-
-              <div className="flex-1 space-y-2">
-                <input
-                  type="text"
-                  placeholder="Optional section header (e.g. For the Sauce)"
-                  value={step.sectionHeader}
-                  onChange={(e) =>
-                    setSteps((prev) =>
-                      prev.map((s, i) =>
-                        i === idx ? { ...s, sectionHeader: e.target.value } : s,
-                      ),
-                    )
-                  }
-                  className="w-full rounded-lg border border-border-warm/70 bg-paper/75 px-2.5 py-1 text-xs"
-                />
-                <textarea
-                  rows={2}
-                  placeholder={`Step ${idx + 1} instructions…`}
-                  value={step.body}
-                  onChange={(e) =>
-                    setSteps((prev) =>
-                      prev.map((s, i) => (i === idx ? { ...s, body: e.target.value } : s)),
-                    )
-                  }
-                  className="w-full rounded-xl border border-border-warm bg-paper px-3 py-2 text-sm text-espresso focus:border-rust focus:outline-none"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() =>
-                  setSteps((prev) =>
-                    prev.length > 1 ? prev.filter((_, i) => i !== idx) : [emptyStep()],
-                  )
-                }
-                className="rounded-lg p-1.5 text-espresso-muted hover:bg-rust-soft hover:text-rust"
-                aria-label="Remove step"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          ))}
+        <div className="mb-4">
+          <h2 className="font-display text-xl font-semibold text-espresso">
+            Instructions
+          </h2>
+          <p className="text-xs text-espresso-muted">
+            Click any step to edit inline, or drag the handle to reorder.
+          </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setSteps((prev) => [...prev, emptyStep()])}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-dashed border-border-warm bg-cream/40 px-4 py-2 text-xs font-semibold text-espresso-soft hover:border-rust hover:text-espresso"
-        >
-          <Plus className="h-4 w-4" />
-          Add Step
-        </button>
+        <SortableStepList
+          items={stepItems}
+          isDrink={isDrink}
+          onChange={setStepItems}
+        />
       </section>
 
       {/* Notes & Variations Card */}

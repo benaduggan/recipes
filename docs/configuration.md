@@ -11,17 +11,23 @@
 | `PUBLIC_BASE_URL` | No | *(empty)* | Public URL of your instance (e.g. `https://recipes.example.com`), sent as `HTTP-Referer` to OpenRouter. |
 | `DEFAULT_ALTITUDE_FT` | No | `5300` | Initial high-altitude reference elevation (feet) seeded into SQLite `app_settings` on first boot. Editable anytime in `/settings`. |
 | `OPENROUTER_API_KEY` | No | *(empty)* | OpenRouter API key. If unset, all non-AI features run normally and AI UI displays a setup hint. |
-| `AI_MODEL` | No | `openai/gpt-6-luna` | Model slug passed to OpenRouter for Sue (AI sous-chef), recipe ingestion (text/URL/vision), weight estimation, and altitude suggestions. |
+| `AI_MODEL` | No | `openai/gpt-6-luna` | Model slug passed to OpenRouter for Sue (AI sous-chef, tool calling, remix proposals, and auto chat titles), recipe ingestion (text & vision), weight estimation, and altitude suggestions. |
 | `OPENROUTER_BASE_URL` | No | *(OpenRouter default)* | Optional OpenAI/OpenRouter-compatible base URL (for example, a self-hosted LiteLLM proxy). |
 
 ---
 
 ## Runtime Settings (`/settings`)
 
-The following preferences are persisted in SQLite (`app_settings` table) and can be updated from the UI without restarting the container:
+Kitchen Settings surfaces runtime preferences and maintenance tools without restarting the container:
 
-- **Default High-Altitude Elevation (ft):** Displayed on the High Altitude toggle pill and passed to AI altitude suggestions.
-- **Enable High-Altitude Mode by Default:** **Off by default** (`false`). When off, every recipe card opens in Standard mode and users can flip to High Altitude per recipe.
+- **Your Identity:** Displays your verified reverse-proxy identity (read-only) or lets you set/update your browser `localStorage` display name in headerless/local mode.
+- **High-Altitude Settings (persisted in SQLite `app_settings`):**
+  - **Default High-Altitude Elevation (ft):** Displayed on the High Altitude toggle pill and passed to AI altitude suggestions.
+  - **Enable High-Altitude Mode by Default:** **Off by default** (`false`). When off, every food recipe card opens in Standard mode and users can flip to High Altitude per recipe. (Drink recipes always keep High-Altitude mode hidden.)
+- **AI Status:** Shows whether `OPENROUTER_API_KEY` is configured and which `AI_MODEL` is active.
+- **Feedback & Requests (`app_feedback` table):** Inbox for recipe requests, feature ideas, bug reports, and UX notes logged by Sue via its `submit_feedback` tool—supports toggling Open / Resolved or deleting items.
+- **Recently Deleted:** Quick link to `/trash` with a live count badge for soft-deleted recipes and remixes.
+- **SQLite Backups:** Lists retained weekly snapshots and lets you trigger an immediate online backup.
 
 ---
 

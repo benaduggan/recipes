@@ -5,9 +5,12 @@
 - **App Name:** **Recipes**
   - Used consistently in the navigation header, `<title>`, PWA manifest (`name` / `short_name`), and documentation.
   - Keep copy warm, concise, and practical—written for someone actively cooking in the kitchen rather than reading a marketing page.
-- **Home Prompt:** `"What are we cooking up today?"` above the search bar.
+- **Home Prompts (Type-Aware):**
+  - All: `"What are we making today?"`
+  - Food: `"What are we cooking up today?"`
+  - Drinks: `"What are we pouring tonight?"`
 - **Terminology:**
-  - Prefer plain kitchen words (*Recipes*, *Ingredients*, *Instructions*, *Kitchen Notes*, *Ask Sue*, *Trash*).
+  - Prefer plain kitchen words (*Recipes*, *Ingredients*, *Instructions*, *Notes & Variations*, *Kitchen Notes*, *Remix*, *Convert*, *Ask Sue*, *Trash*).
   - Avoid ambiguous abbreviations like `ALT`—use the **Mountain icon** with an `"Altitude adjustment"` tooltip for high-altitude indicators.
 
 ---
@@ -28,6 +31,7 @@
 | `--color-rust` | `#B8502C` | Primary action buttons, active links, hover accents |
 | `--color-sage` | `#4B6B4F` | Checked ingredients, completed steps, backup/share badges |
 | `--color-alpine` | `#3B5B78` | High-altitude mode pills, callouts, and mountain badges |
+| `--color-plum` | `#6D466B` | Remix badges/banners and feature feedback pills |
 
 ### Typography
 - **Display & Headings:** `Fraunces` (optical serif) for recipe titles, section headings, and step numbers.
@@ -35,5 +39,5 @@
 
 ### Iconography
 - Minimal line icons via `lucide-react`.
-- **App Icon:** Espresso rounded square with cream open recipe card and butter ribbon bookmark (`public/favicon.svg`, `public/icons/`).
-- **High-Altitude Indicator:** Mountain icon (`Mountain`) with `"Altitude adjustment"` hover tooltip and `aria-label`.
+- **App Icon:** Espresso rounded square with cream open recipe card and butter ribbon bookmark (`public/favicon.svg`, `public/icons/`, `src/components/BrandIcon.tsx`).
+- **Domain Icons:** `UtensilsCrossed` (Food), `Martini` (Drinks), `GitFork` (Remixes), `Scale` (Quick Converter), `ChefHat` (Ask Sue), and `Mountain` (`"Altitude adjustment"` hover tooltip and `aria-label`).

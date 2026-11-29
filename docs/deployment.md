@@ -79,7 +79,7 @@ When someone clicks **Share Public Link** on a recipe, it generates a revocable 
 
 1. Allow **only `GET` and `HEAD`** requests without auth for:
    - `/share/*` — read-only recipe card (SSR-rendered, `noindex`, zero navigation, zero comments, zero AI, and zero client `/_serverFn/*` calls)
-   - `/api/share-media/*` — serves **only** hero/gallery photos belonging to the active recipe matching `:token` (comment photos and other recipes' photos return `404`)
+   - `/api/share-media/*` — serves **only** hero/gallery photos belonging to the active recipe matching `:token` (or the parent recipe's hero photo when sharing a remix; comment photos and other recipes' photos return `404`)
    - `/assets/*`, `/icons/*`, `/manifest.json`, `/favicon.svg`, `/robots.txt` — static frontend bundles & icons
 2. Keep **everything else** (`/`, `/recipes/*`, `/trash`, `/settings`, `/_serverFn/*`, `/api/ai/*`, `/api/uploads/*`, and all `POST` requests) strictly behind your auth policy.
 

@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- **Node.js 22+** (or [Nix](https://nixos.org/) with flakes enabled via the included [`flake.nix`](../flake.nix))
+- **Node.js 22+** (or [Nix](https://nixos.org/) via [`flake.nix`](../flake.nix) / [`default.nix`](../default.nix) + `direnv`)
 
 ---
 
@@ -28,7 +28,7 @@ npm run dev
 
 ### Starter Sample Recipes
 
-Four starter recipes (Corn Casserole, Overnight French Toast, Paprikas, and Lisa's Macaroni and Cheese) are automatically seeded once on a fresh database. You can also run the CLI seed command manually anytime:
+Five starter recipes (*Corn Casserole*, *Overnight French Toast*, *Paprikas*, *Aunt Lisa's Mac and Cheese*, and *Pomegranate Whiskey Sour*) are automatically seeded once on a fresh database. You can also run the CLI seed command manually anytime:
 
 ```bash
 npm run seed
@@ -46,7 +46,7 @@ npm run seed
 | `npm run typecheck` | Run strict TypeScript checking (`tsc --noEmit`) |
 | `npm test` | Run the Vitest unit & integration test suite |
 | `npm run test:watch` | Run Vitest in watch mode |
-| `npm run seed` | Seed the 4 sample recipes into `DATA_DIR/recipes.db` |
+| `npm run seed` | Seed the 5 sample recipes into `DATA_DIR/recipes.db` |
 
 ---
 
@@ -58,29 +58,44 @@ npm run seed
 │   └── docker.yml             # Verify, build/push GHCR image, auto-tag CalVer release
 ├── deploy/
 │   └── Caddyfile.example      # Reference Caddy config with public-share isolation
-├── docs/                      # Deployment, configuration, and development docs
+├── docs/                      # Deployment, configuration, branding, and development docs
 ├── public/                    # PWA manifest, robots.txt, SVG favicon, PNG app icons
 ├── src/
 │   ├── lib/                   # Pure shared domain logic
 │   │   ├── scaling.ts         # Arbitrary scaling, vulgar fractions, pluralization
-│   │   ├── density.ts         # 85+ staple pantry density table & 3-tier weight converter
-│   │   ├── ingredient-parser.ts # Quick-add line parser
-│   │   ├── plain-text.ts      # Scaled/altitude-aware Copy Recipe formatter
+│   │   ├── density.ts         # 100+ staple pantry density table & 3-tier weight/drink converter
+│   │   ├── converter.ts       # Volume, weight, pantry density & oven temp converter logic
+│   │   ├── ingredient-parser.ts # Quick-add ingredient line parser
+│   │   ├── editor-lists.ts    # Sortable ingredient/step list hydration & serialization
+│   │   ├── remix-diff.ts      # Original vs. remix ingredient/step/metadata diffing
+│   │   ├── plain-text.ts      # Scaled/altitude/drink-aware Copy Recipe formatter
 │   │   ├── identity.ts        # localStorage fallback identity helper
-│   │   ├── chat-storage.ts    # Page-segmented Sue chat thread persistence
+│   │   ├── uploads.ts         # Shared client photo upload helper
+│   │   ├── chat-storage.ts    # Multi-thread Sue chat history & live context builder
 │   │   └── types.ts           # Shared TypeScript interfaces & Zod schemas
 │   ├── server/                # Server-only code (SQLite, media, backups, AI)
-│   │   ├── db/                # Drizzle schema, WAL/FTS5 bootstrap, sample seeds
-│   │   ├── recipes.ts         # CRUD, revisions, soft-delete, comments, share tokens
+│   │   ├── db/                # Drizzle schema, WAL/FTS5 bootstrap, 5 sample seeds
+│   │   ├── recipes.ts         # CRUD, remixes, revisions, soft-delete, comments, feedback, share tokens
 │   │   ├── media.ts           # sharp WebP processing & safe path resolution
 │   │   ├── backup.ts          # Weekly VACUUM INTO scheduler & retention pruning
 │   │   ├── identity.ts        # Reverse-proxy header identity extraction
 │   │   ├── url-fetcher.ts     # SSRF-guarded JSON-LD + Readability URL extractor
-│   │   ├── ai.ts              # OpenRouter + Vercel AI SDK streaming & extraction
+│   │   ├── ai.ts              # OpenRouter + Vercel AI SDK streaming, Sue tools, extraction & chat titles
 │   │   └── fns.ts             # TanStack Start createServerFn endpoints
-│   ├── components/            # Editorial UI components (viewer, editor, chat, lightbox)
+│   ├── components/            # Editorial UI components
+│   │   ├── ai-elements/       # Streamdown conversation, message, reasoning & tool call cards
+│   │   ├── ui/                # Radix Popover & Collapsible primitives
+│   │   ├── SueDrawer.tsx      # Tool-calling Sue assistant + multi-thread History drawer
+│   │   ├── MeasurementConverter.tsx # Quick Measurement Converter drawer
+│   │   ├── RecipeCardView.tsx # Food/drink card viewer, scaling, checklists, remix banner
+│   │   ├── RecipeEditor.tsx   # Editor shell with AI weight/altitude helpers
+│   │   ├── SortableIngredientList.tsx # @dnd-kit sortable ingredients & section headers
+│   │   ├── SortableStepList.tsx       # @dnd-kit sortable instruction steps
+│   │   ├── IngredientsPeekPopover.tsx # Home card ingredient peek popover
+│   │   ├── TagsPeekPopover.tsx        # Home card overflow tag popover
+│   │   └── ...                # LayoutShell, CommentsSection, ShareModal, Lightbox, BrandIcon
 │   └── routes/                # File-based TanStack Start pages & API routes
-│       ├── _app/              # Authenticated app pages (home, recipes, trash, settings)
+│       ├── _app/              # Authenticated app pages (home, recipes, remix, history, import, trash, settings)
 │       ├── share/$token.tsx   # Strictly isolated public share page
 │       └── api/               # /api/health, /api/ai/chat, /api/uploads, /api/share-media
 └── tests/                     # Vitest unit & SQLite/sharp integration tests

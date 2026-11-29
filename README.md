@@ -12,14 +12,15 @@ Built around **actually cooking from your phone or tablet in the kitchen**—wit
 
 ## Highlights
 
-- **Kitchen-First Recipe Cards:** Tactile cream/butter/espresso editorial layout (`Fraunces` + `Inter`), mobile-first tap targets, `sessionStorage`-persisted ingredient & step checklists, and one-tap **Copy Recipe** plain text.
-- **Arbitrary Batch Scaling:** `0.5×`–`3×` presets, custom multipliers, and a **Target Servings** stepper with kitchen-friendly fractions (`⅛`, `¼`, `⅓`, `½`, `⅔`, `¾`), ranges, and automatic unit/noun pluralization.
-- **Weight vs. Volume Switching:** Toggle `Volume`, `Weight (g)`, or `oz` using a 3-tier strategy—explicit per-ingredient `weight_grams`, direct mass conversions, and a built-in **85+ staple pantry density table** (with `~` indicators for estimates and clean passthrough for count items like eggs or cans).
-- **High-Altitude Mode:** Optional per-recipe elevation overrides (adjusted oven temp, cook time, inline ingredient deltas, and tips) toggled off by default and configurable for your home elevation in `/settings`.
-- **Open Wiki Editing with Safety Net:** No internal login friction—sits behind your reverse proxy auth (`Caddy`, `Authelia`, `Authentik`, `OAuth2 Proxy`, or Basic Auth), automatically records full pre-edit JSON snapshots with diff & one-click restore, and soft-deletes into Trash.
-- **Instant Full-Text Search & Tags:** SQLite **FTS5** search across titles, ingredients, steps, and tags with multi-tag filtering and sorting.
+- **Kitchen-First Recipe Cards (Food & Drinks):** Tactile cream/butter/espresso editorial layout (`Fraunces` + `Inter`), mobile-first tap targets, `sessionStorage`-persisted ingredient & step checklists, dedicated **Notes & Variations**, and one-tap **Copy Recipe** plain text. Dedicated **Drinks Mode** adds `All` / `Food` / `Drinks` library filtering, `1×`–`6×` batch presets, `fl oz` / `mL` / `tbsp & tsp` / `g` unit switching, and glassware metadata.
+- **Arbitrary Batch Scaling & Quick Converter:** Presets (`0.5×`–`3×` for food, `1×`–`6×` for drinks), custom multipliers, and a **Target Servings** stepper with kitchen-friendly fractions (`⅛`, `¼`, `⅓`, `½`, `⅔`, `¾`), ranges, and automatic unit/noun pluralization. Includes an always-accessible **Quick Measurement Converter** drawer for volume, weight, pantry-density volume ↔ weight, and `°F` ↔ `°C` + convection temperatures.
+- **Weight vs. Volume Switching:** Toggle `Volume`, `Weight (g)`, or `oz` (or `fl oz`, `mL`, `tbsp / tsp`, `g` on drinks) using a 3-tier strategy—explicit per-ingredient `weight_grams`, direct mass conversions, and a built-in **100+ staple pantry density table** (with `~` indicators for estimates and clean passthrough for count items like eggs or cans).
+- **1-Level Recipe Remixes:** Save named variations (e.g. *Brown Butter*, *Spicy*) as tabs right on the original recipe card instead of duplicating entries in the index—complete with an inline **Remix Diff** banner, shared family comments tagged by variation, hero photo fallback, and search rollup from remix-only ingredients.
+- **High-Altitude Mode:** Optional per-recipe elevation overrides for food recipes (adjusted oven temp, cook time, inline ingredient deltas, and tips) toggled off by default and configurable for your home elevation in `/settings`.
+- **Open Wiki Editing with Safety Net:** Drag-and-drop reordering for ingredients, steps, and section headers (`@dnd-kit`) plus quick-add line parsing. Sits behind your reverse proxy auth (`Caddy`, `Authelia`, `Authentik`, `OAuth2 Proxy`, or Basic Auth), automatically records full pre-edit JSON snapshots with diff & one-click restore, and soft-deletes into Trash.
+- **Instant Full-Text Search, Tags & Card Peeks:** SQLite **FTS5** search across titles, descriptions, notes, ingredients, steps, and tags (with title-weighted ranking and remix rollup), multi-tag filtering, and clickable ingredient/tag peek popovers on recipe cards.
 - **Cooking Notes & Photo Log:** Chronological *"I Made This"* comments with up to 4 auto-resized WebP photos per note (`sharp` EXIF auto-orient + 1600px/400px thumbnails), full-screen lightbox, and one-click hero promotion.
-- **AI Sous-Chef & Recipe Import (Optional):** Built-in **Ask Chef** drawer aware of your live batch multiplier, unit toggle, altitude mode, and family notes (with page-segmented `localStorage` threads), plus **Import with AI** from URLs (JSON-LD + Readability), pasted text, or cookbook/handwritten photos.
+- **Sue (Optional AI Sous-Chef) & Recipe Import:** Tool-calling **Ask Sue** drawer aware of your live batch multiplier, unit mode, altitude toggle, active remix, and family notes—able to search your book, read recipes, convert measurements, propose saveable recipe remixes, and log recipe/feature requests to `/settings`. Persists multi-thread chat history in `localStorage` with automatic AI-generated titles. **Import with AI** extracts structured recipes from pasted text or cookbook/handwritten photos (URL import coming soon).
 - **Locked-Down Public Share Links (`/share/:token`):** Opt-in, revocable read-only cards with zero navigation, zero comments, zero AI, `noindex`, and strictly scoped `/api/share-media/:token/:photoId`.
 - **Automated Weekly SQLite Backups & PWA:** Online `VACUUM INTO` snapshots every Sunday at 3:00 AM (retains last 12) plus manual trigger in `/settings`, and full "Add to Home Screen" PWA support.
 
@@ -35,7 +36,7 @@ mkdir -p ./data
 docker compose up -d
 ```
 
-Open **http://localhost:3000** — 4 starter recipes are pre-loaded on first start so you can immediately try scaling, weight/volume switching, checklists, and high-altitude mode.
+Open **http://localhost:3000** — 5 starter recipes (4 food + 1 cocktail) are pre-loaded on first start so you can immediately try scaling, weight/volume switching, drinks mode, checklists, and high-altitude mode.
 
 ### Docker Run
 
@@ -66,7 +67,7 @@ All configuration is passed via environment variables (copy [`.env.example`](./.
 | `TZ` | `America/Denver` | Timezone used for automated Sunday 3:00 AM SQLite backups |
 | `PUBLIC_BASE_URL` | *(optional)* | External URL (e.g. `https://recipes.example.com`) |
 | `DEFAULT_ALTITUDE_FT` | `5300` | Initial high-altitude reference elevation in feet (editable in `/settings`) |
-| `OPENROUTER_API_KEY` | *(optional)* | Enables **Ask Chef**, **Import with AI**, **Estimate Weights**, and **Suggest High-Altitude**. App works cleanly without it. |
+| `OPENROUTER_API_KEY` | *(optional)* | Enables **Ask Sue** (chat, tools, remix proposals, auto titles), **Import with AI**, **Estimate Weights**, and **Suggest High-Altitude**. App works cleanly without it. |
 | `AI_MODEL` | `openai/gpt-6-luna` | OpenRouter model ID used for chat and structured extraction |
 | `OPENROUTER_BASE_URL` | *(optional)* | Override API base URL (e.g. to point at a self-hosted LiteLLM proxy) |
 
@@ -98,6 +99,7 @@ See **[docs/deployment.md](./docs/deployment.md)** and **[`deploy/Caddyfile.exam
 ## Tech Stack
 
 - **Full-Stack Framework:** [TanStack Start](https://tanstack.com/start) (React 19, Vite, TanStack Router, TanStack Query, Nitro `node-server`, Tailwind CSS v4)
+- **Interactive UI:** [`@dnd-kit`](https://dndkit.com/) (sortable recipe editor lists), Radix UI popovers/collapsibles, [`streamdown`](https://github.com/vercel/streamdown) (streaming AI markdown)
 - **Database & Search:** SQLite (`better-sqlite3` in WAL mode) + [Drizzle ORM](https://orm.drizzle.team/) + FTS5
 - **Media:** [`sharp`](https://sharp.pixelplumbing.com/) (EXIF auto-orient + WebP resizing & thumbnails)
 - **AI (Optional):** [Vercel AI SDK](https://sdk.vercel.ai/) + [`@openrouter/ai-sdk-provider`](https://www.npmjs.com/package/@openrouter/ai-sdk-provider)

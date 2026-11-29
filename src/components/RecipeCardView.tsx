@@ -32,6 +32,7 @@ import {
 import { formatMinutes, formatTotalTime, cn } from '@/lib/utils'
 import { formatRecipePlainText } from '@/lib/plain-text'
 import { Lightbox, type LightboxPhoto } from './Lightbox'
+import { RecipeHeroImage } from './RecipeHeroImage'
 
 const FOOD_SCALE_PRESETS = [0.5, 1, 1.5, 2, 3]
 const DRINK_SCALE_PRESETS = [1, 2, 4, 6]
@@ -284,27 +285,29 @@ export function RecipeCardView({
     <article className="recipe-paper overflow-hidden rounded-3xl">
       {/* Hero Banner */}
       {heroPhoto ? (
-        <div className="relative aspect-[16/9] max-h-[420px] w-full overflow-hidden bg-cream-deep">
-          <img
-            src={photoSrc(heroPhoto, false)}
-            alt={recipe.title}
-            onClick={() => {
-              const idx = recipe.photos.findIndex((p) => p.id === heroPhoto.id)
-              setLightboxIndex(idx >= 0 ? idx : 0)
-            }}
-            className="h-full w-full cursor-zoom-in object-cover transition duration-500 hover:scale-[1.01]"
-          />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-espresso/65 via-espresso/20 to-transparent" />
+        <RecipeHeroImage
+          src={photoSrc(heroPhoto, false)}
+          backdropSrc={photoSrc(heroPhoto, true)}
+          alt={recipe.title}
+          variant="hero"
+          onClick={() => {
+            const idx = recipe.photos.findIndex((p) => p.id === heroPhoto.id)
+            setLightboxIndex(idx >= 0 ? idx : 0)
+          }}
+        >
           {recipe.photos.length > 1 && (
             <button
               type="button"
-              onClick={() => setLightboxIndex(0)}
-              className="absolute bottom-3 right-3 rounded-full bg-espresso/75 px-3 py-1.5 text-xs font-medium text-cream backdrop-blur-xs hover:bg-espresso"
+              onClick={(e) => {
+                e.stopPropagation()
+                setLightboxIndex(0)
+              }}
+              className="absolute bottom-3 right-3 z-20 cursor-pointer rounded-full bg-espresso/80 px-3 py-1.5 text-xs font-medium text-cream shadow-sm backdrop-blur-xs transition hover:bg-espresso"
             >
               {recipe.photos.length} photos
             </button>
           )}
-        </div>
+        </RecipeHeroImage>
       ) : (
         <div className="h-3 w-full bg-gradient-to-r from-butter via-rust/75 to-butter/80" />
       )}

@@ -22,6 +22,7 @@ import { formatCompactYield } from '@/lib/scaling'
 import { cn, formatTotalTime } from '@/lib/utils'
 import { useAppContext } from '@/components/AppContext'
 import { IngredientsPeekPopover } from '@/components/IngredientsPeekPopover'
+import { RecipeHeroImage } from '@/components/RecipeHeroImage'
 import { CardTagList } from '@/components/TagsPeekPopover'
 
 const MAX_VISIBLE_TAGS = 8
@@ -392,17 +393,16 @@ function HomePage() {
                 className="recipe-paper group relative isolate flex flex-col overflow-hidden rounded-3xl transition duration-200 hover:-translate-y-0.5 hover:border-rust/40 focus-within:border-rust/50 focus-within:ring-2 focus-within:ring-rust/25"
               >
                 {recipe.heroPhoto ? (
-                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-cream-deep">
-                    <img
-                      src={`/api/uploads/${recipe.heroPhoto.thumbPath}`}
-                      alt={recipe.title}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                    />
+                  <RecipeHeroImage
+                    src={`/api/uploads/${recipe.heroPhoto.thumbPath}`}
+                    alt={recipe.title}
+                    variant="card"
+                    loading="lazy"
+                  >
                     {isDrink && (
                       <span
                         title="Drink recipe"
-                        className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-paper/90 px-2.5 py-1 text-[11px] font-semibold text-rust shadow-xs backdrop-blur-xs"
+                        className="absolute left-2.5 top-2.5 z-20 inline-flex items-center gap-1 rounded-full bg-paper/90 px-2.5 py-1 text-[11px] font-semibold text-rust shadow-xs backdrop-blur-xs"
                       >
                         <Martini className="h-3 w-3" />
                         Drink
@@ -412,12 +412,12 @@ function HomePage() {
                       <span
                         title="Altitude adjustment"
                         aria-label="Altitude adjustment"
-                        className="absolute right-2.5 top-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-paper/90 text-alpine shadow-xs backdrop-blur-xs"
+                        className="absolute right-2.5 top-2.5 z-20 inline-flex h-7 w-7 items-center justify-center rounded-full bg-paper/90 text-alpine shadow-xs backdrop-blur-xs"
                       >
                         <Mountain className="h-3.5 w-3.5" />
                       </span>
                     )}
-                  </div>
+                  </RecipeHeroImage>
                 ) : (
                   /* Warm typographic fallback card */
                   <div

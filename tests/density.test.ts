@@ -160,3 +160,114 @@ describe('3-tier weight conversion & pantry density table', () => {
     expect(lookupGramsPerCup('simple syrup')).toBe(295)
   })
 })
+
+describe('smart automatic unit stepping in volume mode', () => {
+  const ing = (
+    quantity: number,
+    unit: string | null,
+    name = 'sugar',
+    quantityMax: number | null = null,
+  ) => ({
+    quantity,
+    quantityMax,
+    unit,
+    weightGrams: null,
+    weightIsEstimated: false,
+    name,
+    note: null,
+  })
+
+  it('steps impractically tiny cup amounts down to teaspoons or pinch', () => {
+    // 0.003 cups = 0.144 tsp -> ⅛ tsp even at 1×
+    const tiny = formatIngredientForDisplay(ing(0.003, 'cups', 'cayenne pepper'), 1, 'volume')
+    expect(tiny.amountText).toBe('⅛ tsp')
+    expect(tiny.unitStepped).toBe(true)
+
+    // Ultra-tiny < 0.08 tsp -> 1 pinch
+    const micro = formatIngredientForDisplay(ing(0.001, 'cup', 'salt'), 1, 'volume')
+    expect(micro.amountText).toBe('1 pinch')
+    expect(micro.unitStepped).toBe(true)
+
+    // 0.5× of ¼ cup = ⅛ cup -> 2 tbsp
+    const halvedQuarter = formatIngredientForDisplay(ing(0.25, 'cup', 'sugar'), 0.5, 'volume')
+    expect(halvedQuarter.amountText).toBe('2 tbsp')
+    expect(halvedQuarter.unitStepped).toBe(true)
+
+    // Respects explicit ⅛ cup at 1×
+    const explicitEighth = formatIngredientForDisplay(ing(0.125, 'cup', 'milk'), 1, 'volume')
+    expect(explicitEighth.amountText).toBe('⅛ cup')
+    expect(explicitEighth.unitStepped).toBe(false)
+  })
+
+  it('steps tbsp and tsp up only when hitting clean kitchen fractions', () => {
+    // 2× of 2 tbsp = 4 tbsp -> ¼ cup
+    expect(formatIngredientForDisplay(ing(2, 'tbsp', 'butter'), 2, 'volume').amountText).toBe(
+      '¼ cup',
+    )
+    // 2× of 2.5 tbsp = 5 tbsp -> stays 5 tbsp (not 0.3 cups)
+    expect(formatIngredientForDisplay(ing(2.5, 'tbsp', 'flour'), 2, 'volume').amountText).toBe(
+      '5 tbsp',
+    )
+    // 3× of 1 tsp = 3 tsp -> 1 tbsp
+    expect(formatIngredientForDisplay(ing(1, 'tsp', 'vanilla'), 3, 'volume').amountText).toBe(
+      '1 tbsp',
+    )
+    // 2× of 2 tsp = 4 tsp -> stays 4 tsp (not 1⅓ tbsp)
+    expect(formatIngredientForDisplay(ing(2, 'tsp', 'baking powder'), 2, 'volume').amountText).toBe(
+      '4 tsp',
+    )
+    // 6× of 2 tsp = 12 tsp -> ¼ cup
+    expect(formatIngredientForDisplay(ing(2, 'tsp', 'lemon juice'), 6, 'volume').amountText).toBe(
+      '¼ cup',
+    )
+    // 0.5× of 1 tbsp = 0.5 tbsp -> 1½ tsp
+    expect(formatIngredientForDisplay(ing(1, 'tbsp', 'soy sauce'), 0.5, 'volume').amountText).toBe(
+      '1½ tsp',
+    )
+  })
+
+  it('handles butter sticks, drink fl oz, mass units, metric units, and ranges cleanly', () => {
+    // Butter sticks stay sticks >= ¼ stick, step down when tiny
+    expect(formatIngredientForDisplay(ing(1, 'stick', 'unsalted butter'), 0.5, 'volume').amountText).toBe(
+      '½ stick',
+    )
+    expect(formatIngredientForDisplay(ing(1, 'stick', 'unsalted butter'), 0.125, 'volume').amountText).toBe(
+      '1 tbsp',
+    )
+    expect(formatIngredientForDisplay(ing(1, 'stick', 'unsalted butter'), 0.0625, 'volume').amountText).toBe(
+      '1½ tsp',
+    )
+    // Non-butter sticks are never stepped
+    expect(formatIngredientForDisplay(ing(1, 'stick', 'cinnamon'), 0.2, 'volume').amountText).toBe(
+      '0.2 stick',
+    )
+
+    // Dry oz -> lb when scaled cleanly; drink oz stays oz
+    expect(formatIngredientForDisplay(ing(8, 'oz', 'cream cheese'), 2, 'volume').amountText).toBe(
+      '1 lb',
+    )
+    expect(
+      formatIngredientForDisplay(ing(2, 'oz', 'bourbon'), 8, 'volume', { recipeType: 'drink' })
+        .amountText,
+    ).toBe('16 oz')
+
+    // Metric volume & weight
+    expect(formatIngredientForDisplay(ing(1, 'L', 'water'), 0.25, 'volume').amountText).toBe(
+      '250 mL',
+    )
+    expect(formatIngredientForDisplay(ing(500, 'mL', 'broth'), 3, 'volume').amountText).toBe(
+      '1.5 L',
+    )
+    expect(formatIngredientForDisplay(ing(1, 'kg', 'flour'), 0.25, 'volume').amountText).toBe(
+      '250 g',
+    )
+    expect(formatIngredientForDisplay(ing(500, 'g', 'flour'), 3, 'volume').amountText).toBe(
+      '1500 g',
+    )
+
+    // Unified range stepping: 0.5× of ¼–½ cup -> 2–4 tbsp
+    expect(
+      formatIngredientForDisplay(ing(0.25, 'cup', 'cream', 0.5), 0.5, 'volume').amountText,
+    ).toBe('2–4 tbsp')
+  })
+})

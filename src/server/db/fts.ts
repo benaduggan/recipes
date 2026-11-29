@@ -25,7 +25,7 @@ export function syncRecipeFts(sqlite: Database.Database, recipeId: string): void
 
   const recipe = sqlite
     .prepare(
-      `SELECT id, title, description, notes, pan_size, altitude_notes, deleted_at
+      `SELECT id, title, description, notes, remix_label, remix_note, pan_size, altitude_notes, deleted_at
        FROM recipes WHERE id = ?`,
     )
     .get(recipeId) as
@@ -34,6 +34,8 @@ export function syncRecipeFts(sqlite: Database.Database, recipeId: string): void
         title: string
         description: string | null
         notes: string | null
+        remix_label: string | null
+        remix_note: string | null
         pan_size: string | null
         altitude_notes: string | null
         deleted_at: string | null
@@ -78,7 +80,14 @@ export function syncRecipeFts(sqlite: Database.Database, recipeId: string): void
     .join('\n')
 
   const tagsText = tagRows.map((t) => t.name).join(' ')
-  const descText = [recipe.description, recipe.notes, recipe.pan_size, recipe.altitude_notes]
+  const descText = [
+    recipe.description,
+    recipe.remix_label,
+    recipe.remix_note,
+    recipe.notes,
+    recipe.pan_size,
+    recipe.altitude_notes,
+  ]
     .filter(Boolean)
     .join('\n')
 

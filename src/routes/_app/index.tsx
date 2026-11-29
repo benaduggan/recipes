@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import {
   Clock,
+  GitFork,
   Loader2,
   Martini,
   MessageSquare,
@@ -20,6 +21,8 @@ import type { RecipeSummary, RecipeType, Tag } from '@/lib/types'
 import { formatCompactYield } from '@/lib/scaling'
 import { cn, formatTotalTime } from '@/lib/utils'
 import { useAppContext } from '@/components/AppContext'
+import { IngredientsPeekPopover } from '@/components/IngredientsPeekPopover'
+import { CardTagList } from '@/components/TagsPeekPopover'
 
 const MAX_VISIBLE_TAGS = 8
 
@@ -87,7 +90,7 @@ function HomePage() {
     }
   }, [searchParams.type])
 
-  // Populate Ask Chef home library index
+  // Populate Sue home context
   useEffect(() => {
     let active = true
     getHomeAiContextFn()
@@ -344,8 +347,7 @@ function HomePage() {
                 No recipes yet
               </h2>
               <p className="mx-auto mt-2 max-w-md text-sm text-espresso-soft">
-                Import a favorite from a link, cookbook photo, or pasted text—or write one from
-                scratch.
+                Import a favorite from pasted text or a cookbook photo—or write one from scratch.
               </p>
               <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                 <Link
@@ -374,11 +376,9 @@ function HomePage() {
             const isDrink = recipe.recipeType === 'drink'
             const yieldLabel = formatCompactYield(recipe.servings, recipe.servingsUnit)
             return (
-              <Link
+              <article
                 key={recipe.id}
-                to="/recipes/$recipeId"
-                params={{ recipeId: recipe.id }}
-                className="recipe-paper group flex flex-col overflow-hidden rounded-3xl transition duration-200 hover:-translate-y-0.5 hover:border-rust/40"
+                className="recipe-paper group relative isolate flex flex-col overflow-hidden rounded-3xl transition duration-200 hover:-translate-y-0.5 hover:border-rust/40 focus-within:border-rust/50 focus-within:ring-2 focus-within:ring-rust/25"
               >
                 {recipe.heroPhoto ? (
                   <div className="relative aspect-[16/10] w-full overflow-hidden bg-cream-deep">
@@ -411,7 +411,7 @@ function HomePage() {
                   /* Warm typographic fallback card */
                   <div
                     className={cn(
-                      'relative flex aspect-[16/10] flex-col justify-between p-5',
+                      'flex aspect-[16/10] flex-col justify-between p-5',
                       isDrink
                         ? 'bg-gradient-to-br from-rust-soft via-cream to-butter-soft'
                         : 'bg-gradient-to-br from-butter-soft via-cream to-cream-deep',
@@ -436,9 +436,16 @@ function HomePage() {
                         </span>
                       )}
                     </div>
-                    <div className="font-display text-2xl font-semibold leading-snug text-espresso transition group-hover:text-rust">
-                      {recipe.title}
-                    </div>
+                    <h2 className="font-display text-2xl font-semibold leading-snug text-espresso transition group-hover:text-rust">
+                      <Link
+                        to="/recipes/$recipeId"
+                        params={{ recipeId: recipe.id }}
+                        search={recipe.matchedRemix ? { remix: recipe.matchedRemix.id } : {}}
+                        className="after:absolute after:inset-0 after:z-10 after:content-[''] focus:outline-none"
+                      >
+                        {recipe.title}
+                      </Link>
+                    </h2>
                     <div className="truncate text-[11px] font-medium uppercase tracking-wider text-espresso-muted">
                       {recipe.panSize || yieldLabel}
                     </div>
@@ -448,14 +455,21 @@ function HomePage() {
                 <div className="flex flex-1 flex-col p-5">
                   {recipe.heroPhoto && (
                     <h2 className="font-display text-xl font-semibold leading-snug text-espresso transition group-hover:text-rust">
-                      {recipe.title}
+                      <Link
+                        to="/recipes/$recipeId"
+                        params={{ recipeId: recipe.id }}
+                        search={recipe.matchedRemix ? { remix: recipe.matchedRemix.id } : {}}
+                        className="after:absolute after:inset-0 after:z-10 after:content-[''] focus:outline-none"
+                      >
+                        {recipe.title}
+                      </Link>
                     </h2>
                   )}
 
                   {recipe.description && (
                     <p
                       className={cn(
-                        'line-clamp-2 text-sm leading-relaxed text-espresso-soft',
+                        'line-clamp-4 text-sm leading-relaxed text-espresso-soft',
                         recipe.heroPhoto && 'mt-1.5',
                       )}
                     >
@@ -463,9 +477,26 @@ function HomePage() {
                     </p>
                   )}
 
+                  {recipe.matchedRemix && (
+                    <div className="mt-2 inline-flex w-fit items-center gap-1 rounded-full border border-plum/25 bg-plum-soft px-2.5 py-0.5 text-[11px] font-semibold text-plum">
+                      <GitFork className="h-3 w-3" />
+                      Matched in {recipe.matchedRemix.remixLabel}
+                    </div>
+                  )}
+
                   <div className="mt-auto pt-4">
-                    <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs font-medium text-espresso-muted">
-                      <span className="inline-flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-medium text-espresso-muted">
+                      {recipe.ingredients.length > 0 && (
+                        <div className="relative z-20 shrink-0">
+                          <IngredientsPeekPopover
+                            recipeTitle={recipe.title}
+                            recipeType={recipe.recipeType}
+                            yieldLabel={yieldLabel}
+                            ingredients={recipe.ingredients}
+                          />
+                        </div>
+                      )}
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
                         {isDrink ? (
                           <Martini className="h-3.5 w-3.5 text-rust" />
                         ) : (
@@ -474,39 +505,37 @@ function HomePage() {
                         {yieldLabel}
                       </span>
                       {totalTime && (
-                        <span className="inline-flex items-center gap-1">
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap">
                           <Clock className="h-3.5 w-3.5 text-rust" />
                           {totalTime}
                         </span>
                       )}
                       {recipe.commentCount > 0 && (
-                        <span className="inline-flex items-center gap-1">
+                        <span
+                          title={`${recipe.commentCount} ${recipe.commentCount === 1 ? 'note' : 'notes'}`}
+                          className="inline-flex items-center gap-1 whitespace-nowrap"
+                        >
                           <MessageSquare className="h-3.5 w-3.5 text-sage" />
                           {recipe.commentCount}
+                        </span>
+                      )}
+                      {recipe.remixCount > 0 && (
+                        <span
+                          title={`${recipe.remixCount} ${recipe.remixCount === 1 ? 'remix' : 'remixes'}`}
+                          className="inline-flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <GitFork className="h-3.5 w-3.5 text-plum" />
+                          {recipe.remixCount}
                         </span>
                       )}
                     </div>
 
                     {recipe.tags.length > 0 && (
-                      <div className="mt-3 flex flex-wrap gap-1">
-                        {recipe.tags.slice(0, 4).map((tag) => (
-                          <span
-                            key={tag.id}
-                            className="rounded-full bg-cream px-2 py-0.5 text-[11px] font-medium text-espresso-soft"
-                          >
-                            #{tag.name}
-                          </span>
-                        ))}
-                        {recipe.tags.length > 4 && (
-                          <span className="px-1 text-[11px] text-espresso-muted">
-                            +{recipe.tags.length - 4}
-                          </span>
-                        )}
-                      </div>
+                      <CardTagList recipeTitle={recipe.title} tags={recipe.tags} maxLines={1} />
                     )}
                   </div>
                 </div>
-              </Link>
+              </article>
             )
           })}
         </section>

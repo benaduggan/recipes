@@ -27,6 +27,8 @@ interface AppContextValue {
   setAiConfigured: (configured: boolean) => void
   chatOpen: boolean
   setChatOpen: (open: boolean) => void
+  converterOpen: boolean
+  setConverterOpen: (open: boolean) => void
   authorPrompt: AuthorPromptState
   submitAuthorPrompt: (name: string) => void
   cancelAuthorPrompt: () => void
@@ -39,7 +41,18 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   const [authManaged, setAuthManaged] = useState(false)
   const [livePageContext, setLivePageContext] = useState<LivePageContext | null>(null)
   const [aiConfigured, setAiConfigured] = useState(true)
-  const [chatOpen, setChatOpen] = useState(false)
+  const [chatOpen, setChatOpenState] = useState(false)
+  const [converterOpen, setConverterOpenState] = useState(false)
+
+  const setChatOpen = useCallback((open: boolean) => {
+    setChatOpenState(open)
+    if (open) setConverterOpenState(false)
+  }, [])
+
+  const setConverterOpen = useCallback((open: boolean) => {
+    setConverterOpenState(open)
+    if (open) setChatOpenState(false)
+  }, [])
 
   const [authorPrompt, setAuthorPrompt] = useState<AuthorPromptState>({
     open: false,
@@ -148,6 +161,8 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
         setAiConfigured,
         chatOpen,
         setChatOpen,
+        converterOpen,
+        setConverterOpen,
         authorPrompt,
         submitAuthorPrompt,
         cancelAuthorPrompt,

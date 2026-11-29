@@ -39,10 +39,13 @@ function EditRecipePage() {
     )
   }
 
+  const backParams = { recipeId: recipe.parentRecipeId ?? recipe.id }
+  const backSearch = recipe.parentRecipeId ? { remix: recipe.id } : {}
+
   const handleUpdate = async (input: RecipeInput) => {
     await updateRecipeFn({ data: { id: recipe.id, input } })
     router.clearCache()
-    await navigate({ to: '/recipes/$recipeId', params: { recipeId: recipe.id } })
+    await navigate({ to: '/recipes/$recipeId', params: backParams, search: backSearch })
   }
 
   return (
@@ -50,14 +53,15 @@ function EditRecipePage() {
       <div>
         <Link
           to="/recipes/$recipeId"
-          params={{ recipeId: recipe.id }}
+          params={backParams}
+          search={backSearch}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-espresso-muted hover:text-rust"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Back to {recipe.title}
+          Back to {recipe.remixLabel ? `${recipe.title} (${recipe.remixLabel})` : recipe.title}
         </Link>
         <h1 className="mt-1 font-display text-3xl font-semibold text-espresso">
-          Edit Recipe
+          {recipe.parentRecipeId ? 'Edit Remix' : 'Edit Recipe'}
         </h1>
         <p className="text-xs text-espresso-muted">
           A full snapshot of the previous version is automatically saved to History before updating.
@@ -73,7 +77,7 @@ function EditRecipePage() {
         onSubmit={handleUpdate}
         onPhotosChanged={() => router.clearCache()}
         onCancel={() =>
-          navigate({ to: '/recipes/$recipeId', params: { recipeId: recipe.id } })
+          navigate({ to: '/recipes/$recipeId', params: backParams, search: backSearch })
         }
       />
     </div>

@@ -1,25 +1,39 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { convertToModelMessages, type UIMessage } from 'ai'
 import { z } from 'zod'
-import { streamKitchenAssistant } from '@/server/ai'
+import {
+  createKitchenAssistantTools,
+  streamKitchenAssistant,
+  type KitchenAssistantGlobalContext,
+} from '@/server/ai'
+import { resolveAuthorName } from '@/server/identity'
+import { getAppSettings, getLibrarySnapshotForAi } from '@/server/recipes'
 import type { LivePageContext } from '@/lib/types'
 
 const ChatRequestSchema = z.object({
-  messages: z
-    .array(
-      z.object({
-        role: z.enum(['user', 'assistant']),
-        content: z.string().min(1).max(8000),
-      }),
+  messages: z.array(z.custom<UIMessage>((val) => val !== null && typeof val === 'object')).min(1).max(60),
+  pageContext: z
+    .custom<LivePageContext>(
+      (val) =>
+        val !== null &&
+        typeof val === 'object' &&
+        'kind' in val &&
+        (val.kind === 'recipe' || val.kind === 'home'),
     )
-    .min(1)
-    .max(40),
-  pageContext: z.custom<LivePageContext>(
-    (val) =>
-      val !== null &&
-      typeof val === 'object' &&
-      ('kind' in val && (val.kind === 'recipe' || val.kind === 'home')),
-  ),
+    .nullable()
+    .optional(),
+  authorName: z.string().trim().max(80).optional(),
+  currentPath: z.string().trim().max(300).optional(),
 })
+
+function formatCurrentDate(): string {
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  }).format(new Date())
+}
 
 export const Route = createFileRoute('/api/ai/chat')({
   server: {
@@ -35,15 +49,47 @@ export const Route = createFileRoute('/api/ai/chat')({
             )
           }
 
-          const result = streamKitchenAssistant({
-            messages: parsed.data.messages,
-            pageContext: parsed.data.pageContext,
+          const pageContext = parsed.data.pageContext ?? null
+          const settings = getAppSettings()
+          const library = getLibrarySnapshotForAi()
+          const authorName = resolveAuthorName(request.headers, parsed.data.authorName)
+
+          const globalContext: KitchenAssistantGlobalContext = {
+            authorName,
+            currentDate: formatCurrentDate(),
+            defaultAltitudeFt: settings.defaultAltitudeFt,
+            altitudeDefaultOn: settings.altitudeDefaultOn,
+            library,
+            currentPath: parsed.data.currentPath ?? null,
+          }
+
+          const validUiMessages = parsed.data.messages
+            .filter(
+              (m): m is UIMessage =>
+                (m.role === 'user' || m.role === 'assistant') && Array.isArray(m.parts),
+            )
+            .slice(-30)
+
+          if (validUiMessages.length === 0) {
+            return Response.json({ error: 'No chat messages provided' }, { status: 400 })
+          }
+
+          const tools = createKitchenAssistantTools({ pageContext, globalContext })
+          const modelMessages = await convertToModelMessages(validUiMessages, {
+            tools,
+            ignoreIncompleteToolCalls: true,
           })
 
-          return result.toTextStreamResponse({
-            headers: {
-              'Cache-Control': 'no-cache, no-transform',
-            },
+          const result = streamKitchenAssistant({
+            messages: modelMessages,
+            pageContext,
+            globalContext,
+          })
+
+          return result.toUIMessageStreamResponse({
+            sendReasoning: true,
+            onError: (err) =>
+              err instanceof Error ? err.message : 'Assistant stream error',
           })
         } catch (err) {
           const message =

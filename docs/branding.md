@@ -7,7 +7,7 @@
   - Keep copy warm, concise, and practical—written for someone actively cooking in the kitchen rather than reading a marketing page.
 - **Home Prompt:** `"What are we cooking up today?"` above the search bar.
 - **Terminology:**
-  - Prefer plain kitchen words (*Recipes*, *Ingredients*, *Instructions*, *Kitchen Notes*, *Ask Chef*, *Trash*).
+  - Prefer plain kitchen words (*Recipes*, *Ingredients*, *Instructions*, *Kitchen Notes*, *Ask Sue*, *Trash*).
   - Avoid ambiguous abbreviations like `ALT`—use the **Mountain icon** with an `"Altitude adjustment"` tooltip for high-altitude indicators.
 
 ---

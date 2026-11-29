@@ -29,7 +29,7 @@ export const Route = createFileRoute('/share/$token')({
 })
 
 function PublicSharePage() {
-  const { recipe, altitudeFt } = Route.useLoaderData()
+  const { recipe, fallbackHeroPhoto, altitudeFt } = Route.useLoaderData()
   const { token } = Route.useParams()
 
   if (!recipe) {
@@ -52,6 +52,7 @@ function PublicSharePage() {
       <main className="mx-auto max-w-4xl">
         <RecipeCardView
           recipe={recipe}
+          fallbackHeroPhoto={fallbackHeroPhoto}
           altitudeFt={altitudeFt}
           isPublicShare
           shareToken={token}

@@ -28,6 +28,9 @@ function initializeSchema(sqlite: Database.Database): void {
     CREATE TABLE IF NOT EXISTS recipes (
       id TEXT PRIMARY KEY,
       share_token TEXT UNIQUE,
+      parent_recipe_id TEXT REFERENCES recipes(id) ON DELETE SET NULL,
+      remix_label TEXT,
+      remix_note TEXT,
       recipe_type TEXT NOT NULL DEFAULT 'food',
       title TEXT NOT NULL,
       description TEXT,
@@ -134,6 +137,20 @@ function initializeSchema(sqlite: Database.Database): void {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS app_feedback (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL DEFAULT 'feature',
+      summary TEXT NOT NULL,
+      details TEXT NOT NULL,
+      submitted_by TEXT NOT NULL,
+      page_context TEXT,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_app_feedback_status ON app_feedback(status);
+    CREATE INDEX IF NOT EXISTS idx_app_feedback_created_at ON app_feedback(created_at);
+
     CREATE VIRTUAL TABLE IF NOT EXISTS recipes_fts USING fts5(
       recipe_id UNINDEXED,
       title,
@@ -157,7 +174,17 @@ function initializeSchema(sqlite: Database.Database): void {
   if (!recipeColumns.has('notes')) {
     sqlite.exec(`ALTER TABLE recipes ADD COLUMN notes TEXT`)
   }
+  if (!recipeColumns.has('parent_recipe_id')) {
+    sqlite.exec(`ALTER TABLE recipes ADD COLUMN parent_recipe_id TEXT REFERENCES recipes(id) ON DELETE SET NULL`)
+  }
+  if (!recipeColumns.has('remix_label')) {
+    sqlite.exec(`ALTER TABLE recipes ADD COLUMN remix_label TEXT`)
+  }
+  if (!recipeColumns.has('remix_note')) {
+    sqlite.exec(`ALTER TABLE recipes ADD COLUMN remix_note TEXT`)
+  }
   sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_recipes_recipe_type ON recipes(recipe_type)`)
+  sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_recipes_parent_recipe_id ON recipes(parent_recipe_id)`)
 
   // Ensure default altitude settings exist (high-altitude mode OFF by default)
   sqlite

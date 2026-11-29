@@ -34,13 +34,18 @@ export function formatRecipePlainText(
   > & {
     recipeType?: Recipe['recipeType']
     notes?: Recipe['notes']
+    remixLabel?: Recipe['remixLabel']
+    remixNote?: Recipe['remixNote']
   },
   opts: PlainTextOptions,
 ): string {
   const isDrink = recipe.recipeType === 'drink'
   const lines: string[] = []
-  lines.push(recipe.title)
-  lines.push('='.repeat(Math.min(recipe.title.length, 48)))
+  const displayTitle = recipe.remixLabel
+    ? `${recipe.title} (${recipe.remixLabel})`
+    : recipe.title
+  lines.push(displayTitle)
+  lines.push('='.repeat(Math.min(displayTitle.length, 48)))
 
   const meta: string[] = []
   const scaledServings = formatServingsCount(recipe.servings, opts.multiplier)
@@ -77,6 +82,10 @@ export function formatRecipePlainText(
   if (opts.measureMode === 'spoons') meta.push('Units: Spoons (tbsp/tsp)')
 
   lines.push(meta.join(' · '))
+
+  if (recipe.remixNote) {
+    lines.push(`Remix note: ${recipe.remixNote}`)
+  }
 
   if (recipe.scalingNotes && Math.abs(opts.multiplier - 1) > 0.01) {
     lines.push(`Batch note: ${recipe.scalingNotes}`)

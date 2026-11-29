@@ -45,6 +45,7 @@ export interface Photo {
 export interface Comment {
   id: string
   recipeId: string
+  recipeLabel?: string | null
   authorName: string
   body: string
   createdAt: string
@@ -52,9 +53,20 @@ export interface Comment {
   photos: Photo[]
 }
 
+export interface RemixTabSummary {
+  id: string
+  remixLabel: string
+  remixNote: string | null
+  createdBy: string
+  updatedAt: string
+}
+
 export interface Recipe {
   id: string
   shareToken: string | null
+  parentRecipeId: string | null
+  remixLabel: string | null
+  remixNote: string | null
   recipeType: RecipeType
   title: string
   description: string | null
@@ -86,6 +98,10 @@ export interface Recipe {
 
 export interface RecipeSummary {
   id: string
+  parentRecipeId: string | null
+  remixLabel: string | null
+  remixCount: number
+  matchedRemix?: { id: string; remixLabel: string } | null
   recipeType: RecipeType
   title: string
   description: string | null
@@ -97,6 +113,7 @@ export interface RecipeSummary {
   panSize: string | null
   altitudeEnabled: boolean
   heroPhoto: Photo | null
+  ingredients: Ingredient[]
   tags: Tag[]
   commentCount: number
   lastCommentAt: string | null
@@ -116,6 +133,9 @@ export interface RecipeRevision {
 }
 
 export interface RecipeSnapshot {
+  parentRecipeId?: string | null
+  remixLabel?: string | null
+  remixNote?: string | null
   recipeType?: RecipeType
   title: string
   description: string | null
@@ -145,6 +165,20 @@ export interface AppSettings {
   aiModel: string
 }
 
+export type FeedbackCategory = 'recipe-request' | 'feature' | 'bug' | 'ux' | 'other'
+export type FeedbackStatus = 'open' | 'resolved'
+
+export interface AppFeedback {
+  id: string
+  category: FeedbackCategory
+  summary: string
+  details: string
+  submittedBy: string
+  pageContext: string | null
+  status: FeedbackStatus
+  createdAt: string
+}
+
 export interface BackupInfo {
   filename: string
   sizeBytes: number
@@ -156,10 +190,19 @@ export type MeasureMode = 'volume' | 'grams' | 'ounces' | 'ml' | 'spoons'
 export interface LiveRecipeContext {
   kind: 'recipe'
   recipeId: string
+  rootRecipeId: string
+  remixLabel: string | null
+  remixNote: string | null
   recipeType: RecipeType
   title: string
   description: string | null
   notes: string | null
+  tags: string[]
+  remixes: Array<{
+    id: string
+    remixLabel: string
+    remixNote: string | null
+  }>
   baseServings: number
   servingsUnit: string
   multiplier: number
@@ -196,13 +239,7 @@ export interface LiveRecipeContext {
 export interface LiveHomeContext {
   kind: 'home'
   altitudeFt: number
-  recipes: Array<{
-    id: string
-    recipeType: RecipeType
-    title: string
-    tags: string[]
-    keyIngredients: string[]
-  }>
+  totalRecipes: number
 }
 
 export type LivePageContext = LiveRecipeContext | LiveHomeContext
@@ -229,32 +266,101 @@ export const StepInputSchema = z.object({
   body: z.string().trim().min(1, 'Step text is required'),
 })
 
-export const RecipeInputSchema = z.object({
-  recipeType: z.enum(['food', 'drink']).optional().default('food'),
-  title: z.string().trim().min(1, 'Title is required').max(200),
-  description: z.string().trim().nullable().optional(),
-  notes: z.string().trim().max(4000).nullable().optional(),
-  servings: z.number().positive().max(1000).default(4),
-  servingsUnit: z.string().trim().min(1).max(60).default('servings'),
-  prepTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
-  cookTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
-  ovenTempF: z.number().int().min(50).max(1200).nullable().optional(),
-  panSize: z.string().trim().max(160).nullable().optional(),
-  scalingNotes: z.string().trim().max(1000).nullable().optional(),
-  altitudeEnabled: z.boolean().optional().default(false),
-  altitudeTempF: z.number().int().min(50).max(1200).nullable().optional(),
-  altitudeCookTimeNote: z.string().trim().max(300).nullable().optional(),
-  altitudeNotes: z.string().trim().max(2000).nullable().optional(),
-  heroPhotoId: z.string().nullable().optional(),
-  sourceUrl: z.string().trim().max(2000).nullable().optional(),
-  authorName: z.string().trim().min(1, 'Display name is required').max(80),
-  ingredients: z.array(IngredientInputSchema).default([]),
-  steps: z.array(StepInputSchema).default([]),
-  tags: z.array(z.string().trim().min(1).max(60)).default([]),
-  photoIds: z.array(z.string()).optional(),
-})
+export const RecipeInputSchema = z
+  .object({
+    parentRecipeId: z.string().trim().min(1).nullable().optional(),
+    remixLabel: z.string().trim().max(80).nullable().optional(),
+    remixNote: z.string().trim().max(1000).nullable().optional(),
+    recipeType: z.enum(['food', 'drink']).optional().default('food'),
+    title: z.string().trim().min(1, 'Title is required').max(200),
+    description: z.string().trim().nullable().optional(),
+    notes: z.string().trim().max(4000).nullable().optional(),
+    servings: z.number().positive().max(1000).default(4),
+    servingsUnit: z.string().trim().min(1).max(60).default('servings'),
+    prepTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
+    cookTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
+    ovenTempF: z.number().int().min(50).max(1200).nullable().optional(),
+    panSize: z.string().trim().max(160).nullable().optional(),
+    scalingNotes: z.string().trim().max(1000).nullable().optional(),
+    altitudeEnabled: z.boolean().optional().default(false),
+    altitudeTempF: z.number().int().min(50).max(1200).nullable().optional(),
+    altitudeCookTimeNote: z.string().trim().max(300).nullable().optional(),
+    altitudeNotes: z.string().trim().max(2000).nullable().optional(),
+    heroPhotoId: z.string().nullable().optional(),
+    sourceUrl: z.string().trim().max(2000).nullable().optional(),
+    authorName: z.string().trim().min(1, 'Display name is required').max(80),
+    ingredients: z.array(IngredientInputSchema).default([]),
+    steps: z.array(StepInputSchema).default([]),
+    tags: z.array(z.string().trim().min(1).max(60)).default([]),
+    photoIds: z.array(z.string()).optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.parentRecipeId) {
+      if (!val.remixLabel?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['remixLabel'],
+          message: 'Remix tab name is required',
+        })
+      }
+      if (!val.remixNote?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['remixNote'],
+          message: 'Please explain why you remixed this recipe or what makes your version special',
+        })
+      }
+    }
+  })
 
 export type RecipeInput = z.infer<typeof RecipeInputSchema>
+
+export const AiRemixProposalSchema = z.object({
+  remixLabel: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .describe('Short, catchy tab name for this remix, e.g. "Brown Butter" or "Spicy Rye Twist"'),
+  remixNote: z
+    .string()
+    .trim()
+    .min(1)
+    .max(1000)
+    .describe('Clear 1-2 sentence explanation of why this remix exists and what makes it different'),
+  title: z.string().trim().min(1).max(200).describe('Recipe title (usually same as original)'),
+  description: z.string().nullable().describe('Short summary of this remixed version'),
+  notes: z.string().nullable().describe('Optional extra tips or variations'),
+  servings: z.number().positive().describe('Base yield (1x)'),
+  servingsUnit: z.string().describe('Yield unit, e.g. "servings" or "cocktail"'),
+  prepTimeMin: z.number().int().nullable().describe('Active prep time in minutes'),
+  cookTimeMin: z.number().int().nullable().describe('Cook/bake/infuse time in minutes'),
+  ovenTempF: z.number().int().nullable().describe('Oven temp in °F if applicable, else null'),
+  panSize: z.string().nullable().describe('Pan/cookware size or glassware/tools'),
+  scalingNotes: z.string().nullable().describe('Optional batching/scaling hint'),
+  ingredients: z.array(
+    z.object({
+      sectionHeader: z.string().nullable(),
+      quantity: z.number().nullable(),
+      quantityMax: z.number().nullable(),
+      unit: z.string().nullable(),
+      weightGrams: z.number().nullable(),
+      name: z.string(),
+      note: z.string().nullable(),
+      badge: z.string().nullable(),
+      altitudeNote: z.string().nullable(),
+    }),
+  ),
+  steps: z.array(
+    z.object({
+      sectionHeader: z.string().nullable(),
+      body: z.string(),
+    }),
+  ),
+  tags: z.array(z.string()).describe('Relevant lowercase hyphenated tags'),
+})
+
+export type AiRemixProposal = z.infer<typeof AiRemixProposalSchema>
 
 export const AiExtractedRecipeSchema = z.object({
   recipeType: z

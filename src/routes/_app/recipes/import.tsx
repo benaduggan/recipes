@@ -67,15 +67,28 @@ async function fileToResizedDataUrl(file: File): Promise<string> {
   })
 }
 
+function dataUrlToFile(dataUrl: string, filename: string): File {
+  const [header, base64 = ''] = dataUrl.split(',')
+  const mimeMatch = header.match(/data:([^;]+);/i)
+  const mime = mimeMatch ? mimeMatch[1] : 'image/webp'
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return new File([bytes], filename, { type: mime })
+}
+
 function ImportRecipePage() {
   const { tags, settings } = Route.useLoaderData()
   const navigate = useNavigate()
   const router = useRouter()
 
-  const [tab, setTab] = useState<ImportTab>('url')
+  const [tab, setTab] = useState<ImportTab>('text')
   const [rawText, setRawText] = useState('')
-  const [url, setUrl] = useState('')
-  const [photoPreviews, setPhotoPreviews] = useState<Array<{ name: string; dataUrl: string }>>([])
+  const [photoPreviews, setPhotoPreviews] = useState<
+    Array<{ file: File; name: string; dataUrl: string }>
+  >([])
   const [extracting, setExtracting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState<RecipeEditorInitialData | null>(null)
@@ -87,6 +100,7 @@ function ImportRecipePage() {
     const selected = Array.from(files).slice(0, Math.max(0, 4 - photoPreviews.length))
     const converted = await Promise.all(
       selected.map(async (f) => ({
+        file: f,
         name: f.name,
         dataUrl: await fileToResizedDataUrl(f),
       })),
@@ -97,6 +111,7 @@ function ImportRecipePage() {
 
   const handleExtract = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (tab === 'url') return
     setExtracting(true)
     setError(null)
     try {
@@ -104,13 +119,25 @@ function ImportRecipePage() {
         data: {
           mode: tab,
           text: tab === 'text' ? rawText : undefined,
-          url: tab === 'url' ? url : undefined,
           images:
             tab === 'photo'
               ? photoPreviews.map((p) => ({ dataUrl: p.dataUrl }))
               : undefined,
         },
       })
+
+      const initialPendingPhotos =
+        tab === 'photo'
+          ? photoPreviews.map((p, idx) => ({
+              file: p.file,
+              previewUrl: p.dataUrl,
+              setAsHero: idx === 0,
+            }))
+          : (res.importedImages ?? []).map((img, idx) => ({
+              file: dataUrlToFile(img.dataUrl, img.name),
+              previewUrl: img.dataUrl,
+              setAsHero: idx === 0,
+            }))
 
       const ex = res.extracted
       setDraft({
@@ -136,6 +163,7 @@ function ImportRecipePage() {
           weightIsEstimated: i.weightGrams != null,
         })),
         steps: ex.steps,
+        initialPendingPhotos,
       })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'AI extraction failed')
@@ -179,7 +207,8 @@ function ImportRecipePage() {
               Review Imported Draft
             </h1>
             <p className="text-sm text-espresso-soft">
-              Double-check quantities, gram weights, and steps below—nothing is saved until you click Save Recipe.
+              Double-check quantities, steps, and attached photos below—remove any photo you
+              don&rsquo;t need before clicking Save Recipe.
             </p>
           </div>
         </div>
@@ -210,7 +239,7 @@ function ImportRecipePage() {
           Import Recipe with AI
         </h1>
         <p className="mt-1 text-sm text-espresso-soft">
-          Paste a recipe link, copy/paste raw text, or snap a cookbook page or index card.
+          Copy/paste raw recipe text or snap a cookbook page or index card.
           We&rsquo;ll parse structured ingredients, estimate gram weights, and open a draft for you to review.
         </p>
       </div>
@@ -234,11 +263,11 @@ function ImportRecipePage() {
         <div className="mb-5 grid grid-cols-3 gap-2 rounded-2xl border border-border-warm bg-cream/70 p-1.5">
           {(
             [
-              ['url', 'Paste URL', Globe],
-              ['text', 'Paste Text', FileText],
-              ['photo', 'Upload Photo(s)', Camera],
+              ['text', 'Paste Text', FileText, false],
+              ['photo', 'Upload Photo(s)', Camera, false],
+              ['url', 'From URL', Globe, true],
             ] as const
-          ).map(([key, label, Icon]) => (
+          ).map(([key, label, Icon, comingSoon]) => (
             <button
               key={key}
               type="button"
@@ -247,35 +276,70 @@ function ImportRecipePage() {
                 setError(null)
               }}
               className={cn(
-                'inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition sm:text-sm',
+                'inline-flex flex-wrap items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-semibold transition sm:px-3 sm:text-sm',
                 tab === key
                   ? 'bg-espresso text-paper shadow-xs'
                   : 'text-espresso-soft hover:text-espresso',
               )}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-4 w-4 shrink-0" />
               <span>{label}</span>
+              {comingSoon && (
+                <span
+                  className={cn(
+                    'rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
+                    tab === key
+                      ? 'bg-paper/20 text-paper'
+                      : 'bg-butter-soft text-espresso-muted',
+                  )}
+                >
+                  Soon
+                </span>
+              )}
             </button>
           ))}
         </div>
 
         <form onSubmit={handleExtract} className="space-y-4">
           {tab === 'url' && (
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
-                Recipe Webpage URL
-              </label>
-              <input
-                type="url"
-                required
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://www.seriouseats.com/..."
-                className="w-full rounded-xl border border-border-warm bg-cream/50 px-4 py-3 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
-              />
-              <p className="mt-1.5 text-xs text-espresso-muted">
-                Automatically extracts JSON-LD Recipe metadata or strips blog life-story boilerplate.
+            <div className="rounded-2xl border border-dashed border-border-warm bg-cream/40 px-5 py-8 text-center">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-butter-soft text-rust">
+                <Globe className="h-6 w-6" />
+              </div>
+              <div className="inline-flex items-center rounded-full bg-butter-soft px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-espresso-soft">
+                Coming Soon
+              </div>
+              <h2 className="mt-2 font-display text-xl font-semibold text-espresso">
+                Extract from URL is coming soon
+              </h2>
+              <p className="mx-auto mt-1.5 max-w-md text-sm text-espresso-soft">
+                Direct webpage importing isn&rsquo;t available just yet. In the meantime, copy and
+                paste the recipe text or upload a screenshot or cookbook photo.
               </p>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('text')
+                    setError(null)
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rust px-4 py-2 text-xs font-semibold text-paper shadow-xs transition hover:bg-rust-dark sm:text-sm"
+                >
+                  <FileText className="h-4 w-4" />
+                  Paste Recipe Text
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab('photo')
+                    setError(null)
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-4 py-2 text-xs font-semibold text-espresso transition hover:bg-cream-deep sm:text-sm"
+                >
+                  <Camera className="h-4 w-4" />
+                  Upload Photo(s)
+                </button>
+              </div>
             </div>
           )}
 
@@ -354,28 +418,29 @@ function ImportRecipePage() {
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={
-              extracting ||
-              (tab === 'url' && !url.trim()) ||
-              (tab === 'text' && !rawText.trim()) ||
-              (tab === 'photo' && photoPreviews.length === 0)
-            }
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-rust px-5 py-3 text-sm font-semibold text-paper shadow-xs transition hover:bg-rust-dark disabled:opacity-40"
-          >
-            {extracting ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Extracting structured recipe…
-              </>
-            ) : (
-              <>
-                <Sparkles className="h-4 w-4" />
-                Extract &amp; Open Draft Editor
-              </>
-            )}
-          </button>
+          {tab !== 'url' && (
+            <button
+              type="submit"
+              disabled={
+                extracting ||
+                (tab === 'text' && !rawText.trim()) ||
+                (tab === 'photo' && photoPreviews.length === 0)
+              }
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-rust px-5 py-3 text-sm font-semibold text-paper shadow-xs transition hover:bg-rust-dark disabled:opacity-40"
+            >
+              {extracting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Extracting structured recipe…
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-4 w-4" />
+                  Extract &amp; Open Draft Editor
+                </>
+              )}
+            </button>
+          )}
         </form>
       </section>
     </div>

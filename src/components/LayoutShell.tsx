@@ -1,20 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
+  ChefHat,
   ChevronDown,
   PenLine,
   Plus,
+  Scale,
   Settings,
   Sparkles,
   UserRound,
 } from 'lucide-react'
 import { useAppContext } from './AppContext'
 import { AuthorNameModal } from './AuthorNameModal'
-import { AskChefDrawer } from './AskChefDrawer'
 import { BrandIcon } from './BrandIcon'
+import { MeasurementConverter } from './MeasurementConverter'
+import { SueDrawer } from './SueDrawer'
+import { cn } from '@/lib/utils'
 
 export function LayoutShell({ children }: { children: React.ReactNode }) {
-  const { authorName, authManaged, openAuthorPrompt } = useAppContext()
+  const {
+    authorName,
+    authManaged,
+    openAuthorPrompt,
+    chatOpen,
+    setChatOpen,
+    converterOpen,
+    setConverterOpen,
+  } = useAppContext()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -29,29 +41,63 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
   }, [])
 
   return (
-    <div className="min-h-dvh pb-24">
+    <div className="min-h-dvh pb-10 md:pb-24">
       <header className="sticky top-0 z-30 border-b border-border-warm bg-cream/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:px-6">
           <Link
             to="/"
-            className="group flex items-center gap-2.5 text-espresso transition hover:text-rust"
+            className="group flex items-center gap-2 text-espresso transition hover:text-rust sm:gap-2.5"
           >
-            <BrandIcon className="h-10 w-10 shrink-0 drop-shadow-xs transition-transform duration-150 group-hover:scale-[1.04] sm:h-11 sm:w-11" />
-            <span className="font-display text-xl font-semibold tracking-tight">
+            <BrandIcon className="h-9 w-9 shrink-0 drop-shadow-xs transition-transform duration-150 group-hover:scale-[1.04] sm:h-11 sm:w-11" />
+            <span className="font-display text-lg font-semibold tracking-tight sm:text-xl">
               Recipes
             </span>
           </Link>
 
           <nav className="flex items-center gap-1.5 sm:gap-2">
+            {/* Mobile-only header triggers for Quick Converter & Ask Sue (replaces floating dock on mobile) */}
+            <button
+              type="button"
+              onClick={() => setConverterOpen(!converterOpen)}
+              title="Quick Measurement Converter"
+              aria-label="Open Quick Measurement Converter"
+              aria-pressed={converterOpen}
+              className={cn(
+                'flex h-9 w-9 items-center justify-center rounded-xl border transition md:hidden',
+                converterOpen
+                  ? 'border-rust bg-butter-soft text-rust'
+                  : 'border-border-warm bg-paper text-espresso-soft hover:border-rust/50 hover:text-espresso',
+              )}
+            >
+              <Scale className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setChatOpen(!chatOpen)}
+              title="Ask Sue (AI Sous-Chef)"
+              aria-label="Open Sue AI sous-chef"
+              aria-pressed={chatOpen}
+              className={cn(
+                'flex h-9 w-9 items-center justify-center rounded-xl transition md:hidden',
+                chatOpen
+                  ? 'bg-rust text-cream ring-2 ring-butter/60'
+                  : 'bg-espresso text-butter hover:bg-rust',
+              )}
+            >
+              <ChefHat className="h-4 w-4" />
+            </button>
+
             {/* + New Recipe Dropdown */}
             <div className="relative" ref={menuRef}>
               <button
                 type="button"
                 onClick={() => setMenuOpen((o) => !o)}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-rust px-3.5 py-2 text-xs font-semibold text-paper shadow-xs transition hover:bg-rust-dark sm:text-sm"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-rust px-2.5 py-2 text-xs font-semibold text-paper shadow-xs transition hover:bg-rust-dark sm:min-h-[38px] sm:gap-1.5 sm:px-3.5 sm:text-sm"
               >
                 <Plus className="h-4 w-4" />
-                <span>New Recipe</span>
+                <span className="hidden sm:inline">New Recipe</span>
+                <span className="sm:hidden">New</span>
                 <ChevronDown className="h-3.5 w-3.5 opacity-80" />
               </button>
 
@@ -122,8 +168,34 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">{children}</main>
 
+      {/* Desktop-only floating kitchen tools dock (moved into header on mobile) */}
+      {!chatOpen && !converterOpen && (
+        <div className="fixed bottom-5 right-5 z-40 hidden flex-col items-stretch gap-2.5 md:flex">
+          <button
+            type="button"
+            onClick={() => setConverterOpen(true)}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-border-warm bg-paper px-4 py-3 text-sm font-semibold text-espresso shadow-lg ring-1 ring-espresso/5 transition hover:-translate-y-0.5 hover:border-rust/50 hover:bg-butter-soft active:translate-y-0"
+            aria-label="Open Quick Measurement Converter"
+          >
+            <Scale className="h-4 w-4 text-rust" />
+            <span>Convert</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setChatOpen(true)}
+            className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-espresso px-4 py-3 text-sm font-semibold text-cream shadow-lg ring-2 ring-butter/60 transition hover:-translate-y-0.5 hover:bg-rust active:translate-y-0"
+            aria-label="Open Sue AI sous-chef"
+          >
+            <ChefHat className="h-5 w-5 text-butter" />
+            <span>Ask Sue</span>
+          </button>
+        </div>
+      )}
+
       <AuthorNameModal />
-      <AskChefDrawer />
+      <MeasurementConverter />
+      <SueDrawer />
     </div>
   )
 }

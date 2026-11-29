@@ -23,6 +23,7 @@ import { Route as ApiUploadsIndexRouteImport } from './routes/api/uploads/index'
 import { Route as ApiUploadsSplatRouteImport } from './routes/api/uploads/$'
 import { Route as AppRecipesRecipeIdEditRouteImport } from './routes/_app/recipes/$recipeId_.edit'
 import { Route as AppRecipesRecipeIdHistoryRouteImport } from './routes/_app/recipes/$recipeId_.history'
+import { Route as AppRecipesRecipeIdRemixRouteImport } from './routes/_app/recipes/$recipeId_.remix'
 import { Route as ApiShareMediaTokenPhotoIdRouteImport } from './routes/api/share-media/$token.$photoId'
 
 const AppRoute = AppRouteImport.update({
@@ -95,6 +96,11 @@ const AppRecipesRecipeIdHistoryRoute =
     path: '/recipes/$recipeId/history',
     getParentRoute: () => AppRoute,
   } as any)
+const AppRecipesRecipeIdRemixRoute = AppRecipesRecipeIdRemixRouteImport.update({
+  id: '/recipes/$recipeId_/remix',
+  path: '/recipes/$recipeId/remix',
+  getParentRoute: () => AppRoute,
+} as any)
 const ApiShareMediaTokenPhotoIdRoute =
   ApiShareMediaTokenPhotoIdRouteImport.update({
     id: '/api/share-media/$token/$photoId',
@@ -116,6 +122,7 @@ export interface FileRoutesByFullPath {
   '/api/uploads/': typeof ApiUploadsIndexRoute
   '/recipes/$recipeId/edit': typeof AppRecipesRecipeIdEditRoute
   '/recipes/$recipeId/history': typeof AppRecipesRecipeIdHistoryRoute
+  '/recipes/$recipeId/remix': typeof AppRecipesRecipeIdRemixRoute
   '/api/share-media/$token/$photoId': typeof ApiShareMediaTokenPhotoIdRoute
 }
 export interface FileRoutesByTo {
@@ -132,6 +139,7 @@ export interface FileRoutesByTo {
   '/api/uploads': typeof ApiUploadsIndexRoute
   '/recipes/$recipeId/edit': typeof AppRecipesRecipeIdEditRoute
   '/recipes/$recipeId/history': typeof AppRecipesRecipeIdHistoryRoute
+  '/recipes/$recipeId/remix': typeof AppRecipesRecipeIdRemixRoute
   '/api/share-media/$token/$photoId': typeof ApiShareMediaTokenPhotoIdRoute
 }
 export interface FileRoutesById {
@@ -150,6 +158,7 @@ export interface FileRoutesById {
   '/api/uploads/': typeof ApiUploadsIndexRoute
   '/_app/recipes/$recipeId_/edit': typeof AppRecipesRecipeIdEditRoute
   '/_app/recipes/$recipeId_/history': typeof AppRecipesRecipeIdHistoryRoute
+  '/_app/recipes/$recipeId_/remix': typeof AppRecipesRecipeIdRemixRoute
   '/api/share-media/$token/$photoId': typeof ApiShareMediaTokenPhotoIdRoute
 }
 export interface FileRouteTypes {
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/api/uploads/'
     | '/recipes/$recipeId/edit'
     | '/recipes/$recipeId/history'
+    | '/recipes/$recipeId/remix'
     | '/api/share-media/$token/$photoId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -184,6 +194,7 @@ export interface FileRouteTypes {
     | '/api/uploads'
     | '/recipes/$recipeId/edit'
     | '/recipes/$recipeId/history'
+    | '/recipes/$recipeId/remix'
     | '/api/share-media/$token/$photoId'
   id:
     | '__root__'
@@ -201,6 +212,7 @@ export interface FileRouteTypes {
     | '/api/uploads/'
     | '/_app/recipes/$recipeId_/edit'
     | '/_app/recipes/$recipeId_/history'
+    | '/_app/recipes/$recipeId_/remix'
     | '/api/share-media/$token/$photoId'
   fileRoutesById: FileRoutesById
 }
@@ -314,6 +326,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRecipesRecipeIdHistoryRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/recipes/$recipeId_/remix': {
+      id: '/_app/recipes/$recipeId_/remix'
+      path: '/recipes/$recipeId/remix'
+      fullPath: '/recipes/$recipeId/remix'
+      preLoaderRoute: typeof AppRecipesRecipeIdRemixRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/api/share-media/$token/$photoId': {
       id: '/api/share-media/$token/$photoId'
       path: '/api/share-media/$token/$photoId'
@@ -333,6 +352,7 @@ interface AppRouteChildren {
   AppRecipesNewRoute: typeof AppRecipesNewRoute
   AppRecipesRecipeIdEditRoute: typeof AppRecipesRecipeIdEditRoute
   AppRecipesRecipeIdHistoryRoute: typeof AppRecipesRecipeIdHistoryRoute
+  AppRecipesRecipeIdRemixRoute: typeof AppRecipesRecipeIdRemixRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -344,6 +364,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppRecipesNewRoute: AppRecipesNewRoute,
   AppRecipesRecipeIdEditRoute: AppRecipesRecipeIdEditRoute,
   AppRecipesRecipeIdHistoryRoute: AppRecipesRecipeIdHistoryRoute,
+  AppRecipesRecipeIdRemixRoute: AppRecipesRecipeIdRemixRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

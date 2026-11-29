@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "streamdown/styles.css";
+@source "../../node_modules/streamdown/dist/*.js";
 
 @theme {
   --font-serif: "Fraunces", Georgia, Cambria, "Times New Roman", Times, serif;
@@ -20,6 +22,21 @@
   --color-sage-soft: #ECF3ED;
   --color-alpine: #3B5B78;
   --color-alpine-soft: #EBF2F7;
+  --color-plum: #6D466B;
+  --color-plum-dark: #563554;
+  --color-plum-soft: #F4ECF3;
+
+  /* Map shadcn / Streamdown semantic tokens to the warm kitchen palette */
+  --color-background: var(--color-paper);
+  --color-foreground: var(--color-espresso);
+  --color-card: var(--color-paper);
+  --color-card-foreground: var(--color-espresso);
+  --color-muted: var(--color-cream-deep);
+  --color-muted-foreground: var(--color-espresso-muted);
+  --color-border: var(--color-border-warm);
+  --color-input: var(--color-border-warm);
+  --color-primary: var(--color-rust);
+  --color-primary-foreground: var(--color-paper);
 }
 
 @layer base {

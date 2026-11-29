@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react'
 import {
   BookOpen,
   Camera,
+  GitFork,
   Loader2,
   Martini,
   Minus,
@@ -39,6 +40,9 @@ import {
 } from '@/server/fns'
 
 export interface RecipeEditorInitialData {
+  parentRecipeId?: string | null
+  remixLabel?: string | null
+  remixNote?: string | null
   recipeType?: RecipeType
   title?: string
   description?: string | null
@@ -73,6 +77,11 @@ export interface RecipeEditorInitialData {
     sectionHeader?: string | null
     body: string
   }>
+  initialPendingPhotos?: Array<{
+    file: File
+    previewUrl?: string
+    setAsHero?: boolean
+  }>
 }
 
 interface RecipeEditorProps {
@@ -101,6 +110,13 @@ export function RecipeEditor({
 }: RecipeEditorProps) {
   const { authorName, authManaged, ensureAuthorName, openAuthorPrompt } = useAppContext()
   const seed = initialData ?? existingRecipe
+
+  const parentRecipeId = seed?.parentRecipeId ?? null
+  const isRemix = Boolean(parentRecipeId)
+  const [remixLabel, setRemixLabel] = useState(
+    seed?.remixLabel ?? (isRemix && authorName ? `${authorName}'s Remix` : ''),
+  )
+  const [remixNote, setRemixNote] = useState(seed?.remixNote ?? '')
 
   const [recipeType, setRecipeType] = useState<RecipeType>(seed?.recipeType ?? 'food')
   const isDrink = recipeType === 'drink'
@@ -163,7 +179,16 @@ export function RecipeEditor({
   )
   const [pendingPhotos, setPendingPhotos] = useState<
     Array<{ file: File; previewUrl: string; setAsHero: boolean }>
-  >([])
+  >(() => {
+    const seeded = initialData?.initialPendingPhotos ?? []
+    if (seeded.length === 0) return []
+    const hasExplicitHero = seeded.some((p) => p.setAsHero)
+    return seeded.map((p, idx) => ({
+      file: p.file,
+      previewUrl: p.previewUrl || URL.createObjectURL(p.file),
+      setAsHero: hasExplicitHero ? Boolean(p.setAsHero) : idx === 0,
+    }))
+  })
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const photoInputRef = useRef<HTMLInputElement>(null)
 
@@ -413,6 +438,14 @@ export function RecipeEditor({
 
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isRemix && !remixLabel.trim()) {
+      setError('Please enter a short Remix Tab Name (e.g. "Brown Butter" or "Ben\'s Version").')
+      return
+    }
+    if (isRemix && !remixNote.trim()) {
+      setError('Please add a short explanation of why you remixed this recipe or what changed.')
+      return
+    }
     if (!title.trim()) {
       setError('Please enter a recipe title.')
       return
@@ -429,6 +462,9 @@ export function RecipeEditor({
     const cleanedSteps = serializeStepItems(stepItems)
 
     const payload: RecipeInput = {
+      parentRecipeId,
+      remixLabel: isRemix ? remixLabel.trim() : null,
+      remixNote: isRemix ? remixNote.trim() : null,
       recipeType,
       title: title.trim(),
       description: description.trim() || null,
@@ -483,6 +519,58 @@ export function RecipeEditor({
             <X className="h-4 w-4" />
           </button>
         </div>
+      )}
+
+      {/* Remix Metadata Card (shown when creating or editing a remix) */}
+      {isRemix && (
+        <section className="recipe-paper rounded-3xl border-plum/25 bg-plum-soft/50 p-5 sm:p-7">
+          <div className="mb-4 flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-plum text-paper">
+              <GitFork className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="font-display text-xl font-semibold text-espresso">
+                Remix Details
+              </h2>
+              <p className="text-xs text-espresso-muted">
+                This remix stays linked as a tab on the original recipe—change any ingredients,
+                brands, or steps freely below.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
+                Remix Tab Name *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={80}
+                value={remixLabel}
+                onChange={(e) => setRemixLabel(e.target.value)}
+                placeholder="e.g. Ben's Brown Butter, Caramelized Onion, Spicy Rye"
+                className="w-full rounded-xl border border-border-warm bg-paper px-3.5 py-2.5 text-sm font-semibold text-espresso focus:border-plum focus:outline-none"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
+                Why this remix? / What&rsquo;s your twist? *
+              </label>
+              <textarea
+                rows={2}
+                required
+                maxLength={1000}
+                value={remixNote}
+                onChange={(e) => setRemixNote(e.target.value)}
+                placeholder="e.g. Browning the butter first and caramelizing the onions adds a deeper, nutty richness without extra sugar."
+                className="w-full rounded-xl border border-border-warm bg-paper px-3.5 py-2.5 text-sm leading-relaxed text-espresso focus:border-plum focus:outline-none"
+              />
+            </div>
+          </div>
+        </section>
       )}
 
       {/* Basics Card */}
@@ -862,17 +950,38 @@ export function RecipeEditor({
                 <button
                   type="button"
                   onClick={() => {
-                    URL.revokeObjectURL(p.previewUrl)
-                    setPendingPhotos((prev) => prev.filter((_, i) => i !== idx))
+                    if (p.previewUrl.startsWith('blob:')) {
+                      URL.revokeObjectURL(p.previewUrl)
+                    }
+                    setPendingPhotos((prev) => {
+                      const next = prev.filter((_, i) => i !== idx)
+                      if (
+                        p.setAsHero &&
+                        next.length > 0 &&
+                        !heroPhotoId &&
+                        !next.some((item) => item.setAsHero)
+                      ) {
+                        next[0] = { ...next[0], setAsHero: true }
+                      }
+                      return next
+                    })
                   }}
-                  className="absolute right-1.5 top-1.5 rounded-full bg-espresso/75 p-1 text-cream"
-                  aria-label="Remove pending photo"
+                  className="absolute right-1.5 top-1.5 rounded-full bg-espresso/75 p-1 text-cream transition hover:bg-rust"
+                  aria-label="Remove photo"
+                  title="Remove photo"
                 >
                   <X className="h-3 w-3" />
                 </button>
               </div>
             ))}
           </div>
+
+          {pendingPhotos.length > 0 && (
+            <p className="mt-2 text-[11px] text-espresso-muted">
+              Click <strong>Hero</strong> to pick the cover photo, or <strong>&times;</strong> to
+              remove any image you don&rsquo;t want saved.
+            </p>
+          )}
 
           {photos.length === 0 && pendingPhotos.length === 0 && (
             <p className="rounded-xl border border-dashed border-border-warm bg-cream/35 p-4 text-center text-xs text-espresso-muted">
@@ -1116,7 +1225,11 @@ export function RecipeEditor({
             className="inline-flex items-center gap-2 rounded-xl bg-rust px-6 py-2.5 text-sm font-semibold text-paper shadow-xs transition hover:bg-rust-dark disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            {mode === 'create' ? 'Save Recipe' : 'Save Changes'}
+            {mode === 'create'
+              ? isRemix
+                ? 'Save Remix'
+                : 'Save Recipe'
+              : 'Save Changes'}
           </button>
         </div>
       </div>

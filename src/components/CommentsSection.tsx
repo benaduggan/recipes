@@ -3,6 +3,7 @@ import {
   Camera,
   Check,
   Edit3,
+  GitFork,
   MessageSquareHeart,
   Send,
   Star,
@@ -22,15 +23,23 @@ import {
 
 interface CommentsSectionProps {
   recipeId: string
+  rootRecipeId?: string
+  activeRemixLabel?: string | null
+  hasRemixes?: boolean
   heroPhotoId: string | null
   comments: Comment[]
+  onSelectRecipeVersion?: (targetRecipeId: string) => void
   onUpdated: () => Promise<void> | void
 }
 
 export function CommentsSection({
   recipeId,
+  rootRecipeId,
+  activeRemixLabel = null,
+  hasRemixes = false,
   heroPhotoId,
   comments,
+  onSelectRecipeVersion,
   onUpdated,
 }: CommentsSectionProps) {
   const { authorName, authManaged, ensureAuthorName, openAuthorPrompt } = useAppContext()
@@ -200,13 +209,32 @@ export function CommentsSection({
                     <span className="flex h-7 w-7 items-center justify-center rounded-full bg-butter-soft font-display text-xs font-bold text-espresso">
                       {comment.authorName.charAt(0).toUpperCase()}
                     </span>
-                    <div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-sm font-semibold text-espresso">
                         {comment.authorName}
                       </span>
-                      <span className="ml-2 text-xs text-espresso-muted">
+                      <span className="text-xs text-espresso-muted">
                         {formatRelativeDate(comment.createdAt)}
                       </span>
+                      {hasRemixes && onSelectRecipeVersion && (comment.recipeLabel || (rootRecipeId && comment.recipeId === rootRecipeId && activeRemixLabel)) && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectRecipeVersion(comment.recipeId)}
+                          title={
+                            comment.recipeLabel
+                              ? `Switch to ${comment.recipeLabel} remix`
+                              : 'Switch to Original recipe'
+                          }
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition ${
+                            comment.recipeId === recipeId
+                              ? 'border-plum/35 bg-plum-soft text-plum'
+                              : 'border-border-warm bg-paper text-espresso-soft hover:border-plum/45 hover:bg-plum-soft/60 hover:text-plum'
+                          }`}
+                        >
+                          <GitFork className="h-2.5 w-2.5 text-plum" />
+                          {comment.recipeLabel || 'Original'}
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -310,8 +338,20 @@ export function CommentsSection({
 
       {/* New Comment Form */}
       <form onSubmit={handleSubmit} className="rounded-2xl border border-border-warm bg-paper p-4">
-        <div className="mb-2 flex items-center justify-between text-xs text-espresso-muted">
-          <span>Share tweaks, bake times, or photos from your kitchen</span>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-espresso-muted">
+          <span className="flex items-center gap-1.5">
+            {activeRemixLabel ? (
+              <>
+                Posting note on
+                <span className="inline-flex items-center gap-1 rounded-full bg-plum-soft px-2 py-0.5 font-semibold text-plum">
+                  <GitFork className="h-3 w-3" />
+                  {activeRemixLabel}
+                </span>
+              </>
+            ) : (
+              'Share tweaks, bake times, or photos from your kitchen'
+            )}
+          </span>
           {authorName && (
             <span>
               Posting as <strong className="text-espresso">{authorName}</strong>

@@ -67,7 +67,7 @@ npm run seed
 │   │   ├── ingredient-parser.ts # Quick-add line parser
 │   │   ├── plain-text.ts      # Scaled/altitude-aware Copy Recipe formatter
 │   │   ├── identity.ts        # localStorage fallback identity helper
-│   │   ├── chat-storage.ts    # Page-segmented Ask Chef thread persistence
+│   │   ├── chat-storage.ts    # Page-segmented Sue chat thread persistence
 │   │   └── types.ts           # Shared TypeScript interfaces & Zod schemas
 │   ├── server/                # Server-only code (SQLite, media, backups, AI)
 │   │   ├── db/                # Drizzle schema, WAL/FTS5 bootstrap, sample seeds

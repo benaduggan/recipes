@@ -1,14 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import {
   ArrowLeft,
   Edit3,
+  GitFork,
   History,
+  Plus,
   Share2,
   Trash2,
 } from 'lucide-react'
+import { z } from 'zod'
 import {
-  getRecipeFn,
+  getRecipeFamilyFn,
   promotePhotoToHeroFn,
   softDeleteRecipeFn,
 } from '@/server/fns'
@@ -17,21 +20,29 @@ import { CommentsSection } from '@/components/CommentsSection'
 import { ShareModal } from '@/components/ShareModal'
 import { useAppContext } from '@/components/AppContext'
 import { formatIngredientForDisplay } from '@/lib/density'
+import { computeRemixDiff } from '@/lib/remix-diff'
+import { cn } from '@/lib/utils'
+
+const RecipeDetailSearchSchema = z.object({
+  remix: z.string().optional(),
+})
 
 export const Route = createFileRoute('/_app/recipes/$recipeId')({
-  loader: async ({ params }) => {
-    return getRecipeFn({ data: { id: params.recipeId } })
+  validateSearch: (search) => RecipeDetailSearchSchema.parse(search),
+  loaderDeps: ({ search }) => ({ remix: search.remix }),
+  loader: async ({ params, deps }) => {
+    return getRecipeFamilyFn({ data: { id: params.recipeId, remixId: deps.remix } })
   },
   component: RecipeDetailPage,
 })
 
 function RecipeDetailPage() {
-  const { recipe: initialRecipe, settings } = Route.useLoaderData()
+  const { bundle: initialBundle, settings } = Route.useLoaderData()
   const router = useRouter()
   const navigate = useNavigate()
   const { authorName, setLivePageContext, setAiConfigured } = useAppContext()
 
-  const [recipe, setRecipe] = useState(initialRecipe)
+  const [bundle, setBundle] = useState(initialBundle)
   const [shareOpen, setShareOpen] = useState(false)
   const [cookingState, setCookingState] = useState<CookingState>({
     multiplier: 1,
@@ -40,43 +51,75 @@ function RecipeDetailPage() {
   })
 
   useEffect(() => {
-    setRecipe(initialRecipe)
+    setBundle(initialBundle)
     setAiConfigured(settings.aiConfigured)
-  }, [initialRecipe, settings.aiConfigured, setAiConfigured])
+  }, [initialBundle, settings.aiConfigured, setAiConfigured])
 
-  // Sync live recipe cooking state into Ask Chef drawer context
+  const rootRecipe = bundle?.rootRecipe ?? null
+  const activeRecipe = bundle?.activeRecipe ?? null
+  const remixes = bundle?.remixes ?? []
+  const sharedComments = bundle?.sharedComments ?? []
+  const fallbackHeroPhoto = bundle?.fallbackHeroPhoto ?? null
+  const isViewingRemix = Boolean(
+    rootRecipe && activeRecipe && activeRecipe.id !== rootRecipe.id,
+  )
+
+  const remixBanner = useMemo(() => {
+    if (!rootRecipe || !activeRecipe || activeRecipe.id === rootRecipe.id) return null
+    return {
+      label: activeRecipe.remixLabel || `${activeRecipe.createdBy}'s Remix`,
+      note: activeRecipe.remixNote,
+      authorName: activeRecipe.createdBy,
+      diff: computeRemixDiff(rootRecipe, activeRecipe),
+    }
+  }, [rootRecipe, activeRecipe])
+
+  // Sync live recipe cooking state into Sue drawer context
   useEffect(() => {
-    if (!recipe) {
+    if (!activeRecipe || !rootRecipe) {
       setLivePageContext(null)
       return
     }
+    const activeIsRemix = activeRecipe.id !== rootRecipe.id
     setLivePageContext({
       kind: 'recipe',
-      recipeId: recipe.id,
-      recipeType: recipe.recipeType,
-      title: recipe.title,
-      description: recipe.description,
-      notes: recipe.notes,
-      baseServings: recipe.servings,
-      servingsUnit: recipe.servingsUnit,
+      recipeId: activeRecipe.id,
+      rootRecipeId: rootRecipe.id,
+      remixLabel: activeIsRemix
+        ? activeRecipe.remixLabel || `${activeRecipe.createdBy}'s Remix`
+        : null,
+      remixNote: activeIsRemix ? activeRecipe.remixNote : null,
+      recipeType: activeRecipe.recipeType,
+      title: activeRecipe.title,
+      description: activeRecipe.description,
+      notes: activeRecipe.notes,
+      tags: activeRecipe.tags.map((t) => t.name),
+      remixes: remixes.map((r) => ({
+        id: r.id,
+        remixLabel: r.remixLabel,
+        remixNote: r.remixNote,
+      })),
+      baseServings: activeRecipe.servings,
+      servingsUnit: activeRecipe.servingsUnit,
       multiplier: cookingState.multiplier,
       measureMode: cookingState.measureMode,
-      highAltitude: recipe.recipeType === 'drink' ? false : cookingState.highAltitude,
+      highAltitude:
+        activeRecipe.recipeType === 'drink' ? false : cookingState.highAltitude,
       altitudeFt: settings.defaultAltitudeFt,
-      ovenTempF: recipe.ovenTempF,
-      altitudeTempF: recipe.altitudeTempF,
-      prepTimeMin: recipe.prepTimeMin,
-      cookTimeMin: recipe.cookTimeMin,
-      panSize: recipe.panSize,
-      scalingNotes: recipe.scalingNotes,
-      altitudeCookTimeNote: recipe.altitudeCookTimeNote,
-      altitudeNotes: recipe.altitudeNotes,
-      ingredients: recipe.ingredients.map((ing) => {
+      ovenTempF: activeRecipe.ovenTempF,
+      altitudeTempF: activeRecipe.altitudeTempF,
+      prepTimeMin: activeRecipe.prepTimeMin,
+      cookTimeMin: activeRecipe.cookTimeMin,
+      panSize: activeRecipe.panSize,
+      scalingNotes: activeRecipe.scalingNotes,
+      altitudeCookTimeNote: activeRecipe.altitudeCookTimeNote,
+      altitudeNotes: activeRecipe.altitudeNotes,
+      ingredients: activeRecipe.ingredients.map((ing) => {
         const fmt = formatIngredientForDisplay(
           ing,
           cookingState.multiplier,
           cookingState.measureMode,
-          { recipeType: recipe.recipeType },
+          { recipeType: activeRecipe.recipeType },
         )
         return {
           display: [fmt.amountText, fmt.nameText].filter(Boolean).join(' '),
@@ -86,55 +129,89 @@ function RecipeDetailPage() {
           sectionHeader: ing.sectionHeader,
         }
       }),
-      steps: recipe.steps.map((s, idx) => ({
+      steps: activeRecipe.steps.map((s, idx) => ({
         number: idx + 1,
         sectionHeader: s.sectionHeader,
         body: s.body,
       })),
-      recentComments: recipe.comments.slice(-8).map((c) => ({
+      recentComments: sharedComments.slice(-8).map((c) => ({
         authorName: c.authorName,
-        body: c.body,
+        body: c.recipeLabel ? `[${c.recipeLabel}] ${c.body}` : c.body,
         createdAt: c.createdAt,
       })),
     })
 
     return () => setLivePageContext(null)
-  }, [recipe, cookingState, settings.defaultAltitudeFt, setLivePageContext])
+  }, [
+    activeRecipe,
+    rootRecipe,
+    remixes,
+    sharedComments,
+    cookingState,
+    settings.defaultAltitudeFt,
+    setLivePageContext,
+  ])
 
   const handleCookingStateChange = useCallback((state: CookingState) => {
     setCookingState(state)
   }, [])
 
-  const reloadRecipe = async () => {
-    if (!recipe) return
-    const fresh = await getRecipeFn({ data: { id: recipe.id } })
-    setRecipe(fresh.recipe)
+  const reloadFamily = async () => {
+    if (!rootRecipe || !activeRecipe) return
+    const fresh = await getRecipeFamilyFn({
+      data: {
+        id: rootRecipe.id,
+        remixId: activeRecipe.id !== rootRecipe.id ? activeRecipe.id : undefined,
+      },
+    })
+    setBundle(fresh.bundle)
+  }
+
+  const selectVersion = (targetRecipeId: string) => {
+    if (!rootRecipe) return
+    const isOriginal = targetRecipeId === rootRecipe.id
+    void navigate({
+      to: '/recipes/$recipeId',
+      params: { recipeId: rootRecipe.id },
+      search: isOriginal ? {} : { remix: targetRecipeId },
+    })
   }
 
   const handleDelete = async () => {
-    if (!recipe) return
+    if (!activeRecipe || !rootRecipe) return
+    const label = isViewingRemix
+      ? `the "${activeRecipe.remixLabel || 'Remix'}" remix`
+      : `"${activeRecipe.title}"`
     if (
       !window.confirm(
-        `Move "${recipe.title}" to Trash? You can restore it anytime from Recently Deleted.`,
+        `Move ${label} to Trash? You can restore it anytime from Settings → Recently Deleted.`,
       )
     ) {
       return
     }
     await softDeleteRecipeFn({
-      data: { id: recipe.id, authorName: authorName || undefined },
+      data: { id: activeRecipe.id, authorName: authorName || undefined },
     })
     router.clearCache()
-    await navigate({ to: '/' })
+    if (isViewingRemix) {
+      await navigate({
+        to: '/recipes/$recipeId',
+        params: { recipeId: rootRecipe.id },
+        search: {},
+      })
+    } else {
+      await navigate({ to: '/' })
+    }
   }
 
   const handlePromoteHero = async (photoId: string) => {
-    if (!recipe) return
-    await promotePhotoToHeroFn({ data: { recipeId: recipe.id, photoId } })
+    if (!activeRecipe) return
+    await promotePhotoToHeroFn({ data: { recipeId: activeRecipe.id, photoId } })
     router.clearCache()
-    await reloadRecipe()
+    await reloadFamily()
   }
 
-  if (!recipe) {
+  if (!activeRecipe || !rootRecipe) {
     return (
       <div className="recipe-paper rounded-3xl p-10 text-center">
         <h1 className="font-display text-2xl font-semibold text-espresso">
@@ -173,25 +250,95 @@ function RecipeDetailPage() {
         </Link>
       </div>
 
+      {/* Remix Tab Strip (shown whenever this recipe has 1+ remixes) */}
+      {remixes.length > 0 && (
+        <div
+          className="mb-4 flex flex-wrap items-center gap-1.5 rounded-2xl border border-border-warm bg-cream/75 p-1.5"
+          role="tablist"
+          aria-label="Recipe versions and remixes"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isViewingRemix}
+            onClick={() => selectVersion(rootRecipe.id)}
+            className={cn(
+              'inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition',
+              !isViewingRemix
+                ? 'bg-espresso text-paper shadow-xs'
+                : 'text-espresso-soft hover:bg-paper/80 hover:text-espresso',
+            )}
+          >
+            Original
+          </button>
+
+          {remixes.map((r) => {
+            const active = activeRecipe.id === r.id
+            return (
+              <button
+                key={r.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => selectVersion(r.id)}
+                className={cn(
+                  'inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition',
+                  active
+                    ? 'bg-plum text-paper shadow-xs'
+                    : 'text-espresso-soft hover:bg-paper/80 hover:text-plum',
+                )}
+              >
+                <GitFork className="h-3.5 w-3.5" />
+                <span>{r.remixLabel}</span>
+              </button>
+            )
+          })}
+
+          <Link
+            to="/recipes/$recipeId/remix"
+            params={{ recipeId: rootRecipe.id }}
+            search={isViewingRemix ? { from: activeRecipe.id } : {}}
+            preload={false}
+            className="ml-auto inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-dashed border-border-warm bg-paper/70 px-3 py-1.5 text-xs font-semibold text-espresso-soft transition hover:border-plum/50 hover:text-plum"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Remix
+          </Link>
+        </div>
+      )}
+
       <RecipeCardView
-        recipe={recipe}
+        key={activeRecipe.id}
+        recipe={activeRecipe}
+        fallbackHeroPhoto={isViewingRemix ? fallbackHeroPhoto : null}
+        remixBanner={remixBanner}
         altitudeFt={settings.defaultAltitudeFt}
         defaultHighAltitudeOn={settings.altitudeDefaultOn}
         onCookingStateChange={handleCookingStateChange}
         onPromoteToHero={handlePromoteHero}
         headerActions={
           <>
+            <Link
+              to="/recipes/$recipeId/remix"
+              params={{ recipeId: rootRecipe.id }}
+              search={isViewingRemix ? { from: activeRecipe.id } : {}}
+              preload={false}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-3 py-1.5 text-xs font-semibold text-espresso transition hover:border-plum/45 hover:bg-plum-soft/60"
+            >
+              <GitFork className="h-3.5 w-3.5 text-plum" />
+              Remix
+            </Link>
             <button
               type="button"
               onClick={() => setShareOpen(true)}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-3 py-1.5 text-xs font-semibold text-espresso transition hover:border-sage hover:bg-sage-soft/60"
             >
               <Share2 className="h-3.5 w-3.5 text-sage" />
-              {recipe.shareToken ? 'Shared' : 'Share'}
+              {activeRecipe.shareToken ? 'Shared' : 'Share'}
             </button>
             <Link
               to="/recipes/$recipeId/edit"
-              params={{ recipeId: recipe.id }}
+              params={{ recipeId: activeRecipe.id }}
               preload={false}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-3 py-1.5 text-xs font-semibold text-espresso transition hover:border-rust/50 hover:bg-butter-soft/50"
             >
@@ -200,7 +347,7 @@ function RecipeDetailPage() {
             </Link>
             <Link
               to="/recipes/$recipeId/history"
-              params={{ recipeId: recipe.id }}
+              params={{ recipeId: activeRecipe.id }}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-3 py-1.5 text-xs font-semibold text-espresso-soft transition hover:bg-cream-deep hover:text-espresso"
               title="Revision History"
             >
@@ -221,20 +368,36 @@ function RecipeDetailPage() {
       />
 
       <CommentsSection
-        recipeId={recipe.id}
-        heroPhotoId={recipe.heroPhotoId}
-        comments={recipe.comments}
-        onUpdated={reloadRecipe}
+        recipeId={activeRecipe.id}
+        rootRecipeId={rootRecipe.id}
+        activeRemixLabel={
+          isViewingRemix ? activeRecipe.remixLabel || `${activeRecipe.createdBy}'s Remix` : null
+        }
+        hasRemixes={remixes.length > 0}
+        heroPhotoId={activeRecipe.heroPhotoId}
+        comments={sharedComments}
+        onSelectRecipeVersion={selectVersion}
+        onUpdated={reloadFamily}
       />
 
       <ShareModal
         open={shareOpen}
-        recipeId={recipe.id}
-        recipeTitle={recipe.title}
-        shareToken={recipe.shareToken}
+        recipeId={activeRecipe.id}
+        recipeTitle={
+          isViewingRemix && activeRecipe.remixLabel
+            ? `${activeRecipe.title} (${activeRecipe.remixLabel})`
+            : activeRecipe.title
+        }
+        shareToken={activeRecipe.shareToken}
         onClose={() => setShareOpen(false)}
         onTokenChange={(token) =>
-          setRecipe((prev) => (prev ? { ...prev, shareToken: token } : prev))
+          setBundle((prev) => {
+            if (!prev) return prev
+            const updatedActive = { ...prev.activeRecipe, shareToken: token }
+            const updatedRoot =
+              prev.rootRecipe.id === prev.activeRecipe.id ? updatedActive : prev.rootRecipe
+            return { ...prev, rootRecipe: updatedRoot, activeRecipe: updatedActive }
+          })
         }
       />
     </div>

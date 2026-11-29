@@ -12,6 +12,7 @@ import {
   photos,
   recipeRevisions,
   appSettings,
+  appFeedback,
 } from './db/schema'
 import { searchRecipeIdsFts, syncRecipeFts } from './db/fts'
 import { deleteUploadFiles } from './media'
@@ -19,8 +20,11 @@ import { getAiModel, getDefaultAltitudeFt, getOpenRouterApiKey } from './env'
 import { slugify } from '@/lib/utils'
 import { SAMPLE_RECIPES } from './db/seed'
 import type {
+  AppFeedback,
   AppSettings,
   Comment,
+  FeedbackCategory,
+  FeedbackStatus,
   Ingredient,
   LiveHomeContext,
   Photo,
@@ -30,6 +34,7 @@ import type {
   RecipeSnapshot,
   RecipeSummary,
   RecipeType,
+  RemixTabSummary,
   Step,
   Tag,
 } from '@/lib/types'
@@ -266,7 +271,6 @@ export function listRecipes(options?: {
     tagsByRecipe.set(row.recipeId, arr)
   }
 
-  // Filter by selected tags (AND semantics)
   const filterTags = (options?.tags ?? [])
     .map(normalizeTagName)
     .filter(Boolean)
@@ -278,13 +282,106 @@ export function listRecipes(options?: {
     if (recipeRows.length === 0) return []
   }
 
-  const filteredIds = recipeRows.map((r) => r.id)
+  // Remixes stay hidden from the main list; search/tag hits on a remix roll up to its root parent card.
+  const hasSearchOrTagFilter = Boolean(query || filterTags.length > 0)
+  const rootById = new Map<string, typeof recipes.$inferSelect>()
+  const matchedRemixByRoot = new Map<string, { id: string; remixLabel: string }>()
+  const missingParentIds = new Set<string>()
 
-  // Fetch hero / first gallery photo for cards
+  for (const r of recipeRows) {
+    if (!r.parentRecipeId) {
+      rootById.set(r.id, r)
+    } else if (hasSearchOrTagFilter) {
+      if (!matchedRemixByRoot.has(r.parentRecipeId)) {
+        matchedRemixByRoot.set(r.parentRecipeId, {
+          id: r.id,
+          remixLabel: r.remixLabel || `${r.createdBy}'s Remix`,
+        })
+      }
+      if (!rootById.has(r.parentRecipeId)) {
+        missingParentIds.add(r.parentRecipeId)
+      }
+    }
+  }
+
+  if (missingParentIds.size > 0) {
+    const parentRows = db
+      .select()
+      .from(recipes)
+      .where(inArray(recipes.id, Array.from(missingParentIds)))
+      .all()
+      .filter(
+        (p) =>
+          !p.deletedAt &&
+          !p.parentRecipeId &&
+          (!options?.recipeType || normalizeRecipeType(p.recipeType) === options.recipeType),
+      )
+
+    for (const p of parentRows) {
+      rootById.set(p.id, p)
+    }
+
+    // Fetch tags for newly rolled-up parents so their cards display tags cleanly
+    const addedParentIds = parentRows.map((p) => p.id)
+    if (addedParentIds.length > 0) {
+      const extraTagJoins = db
+        .select({
+          recipeId: recipeTags.recipeId,
+          id: tags.id,
+          name: tags.name,
+        })
+        .from(recipeTags)
+        .innerJoin(tags, eq(recipeTags.tagId, tags.id))
+        .where(inArray(recipeTags.recipeId, addedParentIds))
+        .all()
+      for (const row of extraTagJoins) {
+        const arr = tagsByRecipe.get(row.recipeId) ?? []
+        if (!arr.some((t) => t.id === row.id)) {
+          arr.push({ id: row.id, name: row.name })
+          tagsByRecipe.set(row.recipeId, arr)
+        }
+      }
+    }
+  }
+
+  const rootRows = Array.from(rootById.values())
+  if (rootRows.length === 0) return []
+
+  const filteredIds = rootRows.map((r) => r.id)
+
+  // Count active remixes per root recipe and map remix -> root for shared comment counts
+  const activeRemixRows = db
+    .select({ id: recipes.id, parentRecipeId: recipes.parentRecipeId })
+    .from(recipes)
+    .where(inArray(recipes.parentRecipeId, filteredIds))
+    .all()
+    .filter((r) => r.parentRecipeId !== null)
+
+  // Filter out soft-deleted remixes via SQLite query for accuracy
+  const activeRemixCounts = sqlite
+    .prepare(
+      `SELECT id, parent_recipe_id
+       FROM recipes
+       WHERE deleted_at IS NULL AND parent_recipe_id IN (${filteredIds.map(() => '?').join(',')})`,
+    )
+    .all(...filteredIds) as Array<{ id: string; parent_recipe_id: string }>
+
+  const remixCountByRoot = new Map<string, number>()
+  const familyRootById = new Map<string, string>()
+  for (const id of filteredIds) familyRootById.set(id, id)
+  for (const r of activeRemixCounts) {
+    remixCountByRoot.set(r.parent_recipe_id, (remixCountByRoot.get(r.parent_recipe_id) ?? 0) + 1)
+    familyRootById.set(r.id, r.parent_recipe_id)
+  }
+  void activeRemixRows
+
+  const familyIds = Array.from(familyRootById.keys())
+
+  // Fetch hero / first gallery photo for root cards
   const photoRows = db
     .select()
     .from(photos)
-    .where(inArray(photos.recipeId, filteredIds))
+    .where(inArray(photos.recipeId, familyIds))
     .orderBy(asc(photos.createdAt))
     .all()
 
@@ -298,32 +395,70 @@ export function listRecipes(options?: {
     }
   }
 
-  // Fetch comment counts and latest comment timestamp
+  // Fetch ingredients for card hover previews
+  const ingredientRows = db
+    .select()
+    .from(ingredients)
+    .where(inArray(ingredients.recipeId, filteredIds))
+    .orderBy(asc(ingredients.sortOrder))
+    .all()
+
+  const ingredientsByRecipe = new Map<string, Ingredient[]>()
+  for (const ing of ingredientRows) {
+    const arr = ingredientsByRecipe.get(ing.recipeId) ?? []
+    arr.push(mapIngredientRow(ing))
+    ingredientsByRecipe.set(ing.recipeId, arr)
+  }
+
+  // Aggregate comment counts across the whole recipe family (root + its remixes)
   const commentStats = sqlite
     .prepare(
       `SELECT recipe_id, COUNT(*) AS cnt, MAX(created_at) AS last_at
        FROM comments
-       WHERE recipe_id IN (${filteredIds.map(() => '?').join(',')})
+       WHERE recipe_id IN (${familyIds.map(() => '?').join(',')})
        GROUP BY recipe_id`,
     )
-    .all(...filteredIds) as Array<{
+    .all(...familyIds) as Array<{
     recipe_id: string
     cnt: number
     last_at: string | null
   }>
 
-  const commentStatsMap = new Map(
-    commentStats.map((c) => [c.recipe_id, { count: c.cnt, lastAt: c.last_at }]),
-  )
+  const commentStatsMap = new Map<string, { count: number; lastAt: string | null }>()
+  for (const c of commentStats) {
+    const rootId = familyRootById.get(c.recipe_id) ?? c.recipe_id
+    const prev = commentStatsMap.get(rootId)
+    if (!prev) {
+      commentStatsMap.set(rootId, { count: c.cnt, lastAt: c.last_at })
+    } else {
+      const latest =
+        prev.lastAt && c.last_at
+          ? prev.lastAt > c.last_at
+            ? prev.lastAt
+            : c.last_at
+          : prev.lastAt || c.last_at
+      commentStatsMap.set(rootId, { count: prev.count + c.cnt, lastAt: latest })
+    }
+  }
 
-  const summaries: RecipeSummary[] = recipeRows.map((r) => {
+  const summaries: RecipeSummary[] = rootRows.map((r) => {
     const hero =
       (r.heroPhotoId ? photoById.get(r.heroPhotoId) : undefined) ??
       firstGalleryPhotoByRecipe.get(r.id) ??
       null
     const cStats = commentStatsMap.get(r.id)
+    // Only attach matchedRemix when the root itself wasn't directly matched or when search matched a remix
+    const directRootMatch =
+      !hasSearchOrTagFilter ||
+      (matchingIds ? matchingIds.includes(r.id) : false)
+    const matchedRemix = !directRootMatch ? matchedRemixByRoot.get(r.id) ?? null : null
+
     return {
       id: r.id,
+      parentRecipeId: null,
+      remixLabel: r.remixLabel,
+      remixCount: remixCountByRoot.get(r.id) ?? 0,
+      matchedRemix,
       recipeType: normalizeRecipeType(r.recipeType),
       title: r.title,
       description: r.description,
@@ -335,6 +470,7 @@ export function listRecipes(options?: {
       panSize: r.panSize,
       altitudeEnabled: Boolean(r.altitudeEnabled),
       heroPhoto: hero,
+      ingredients: ingredientsByRecipe.get(r.id) ?? [],
       tags: (tagsByRecipe.get(r.id) ?? []).sort((a, b) => a.name.localeCompare(b.name)),
       commentCount: cStats?.count ?? 0,
       lastCommentAt: cStats?.lastAt ?? null,
@@ -349,8 +485,12 @@ export function listRecipes(options?: {
   // Sort results
   const sort = options?.sort ?? 'recent'
   if (query && matchingIds && !options?.sort) {
-    const order = new Map(matchingIds.map((id, i) => [id, i]))
-    summaries.sort((a, b) => (order.get(a.id) ?? 9999) - (order.get(b.id) ?? 9999))
+    const rankByRoot = new Map<string, number>()
+    matchingIds.forEach((id, i) => {
+      const rootId = familyRootById.get(id) ?? id
+      if (!rankByRoot.has(rootId)) rankByRoot.set(rootId, i)
+    })
+    summaries.sort((a, b) => (rankByRoot.get(a.id) ?? 9999) - (rankByRoot.get(b.id) ?? 9999))
   } else if (sort === 'alpha') {
     summaries.sort((a, b) => a.title.localeCompare(b.title))
   } else if (sort === 'cooked') {
@@ -377,6 +517,10 @@ export function listDeletedRecipes(): RecipeSummary[] {
 
   return deletedRows.map((r) => ({
     id: r.id,
+    parentRecipeId: r.parentRecipeId,
+    remixLabel: r.remixLabel,
+    remixCount: 0,
+    matchedRemix: null,
     recipeType: normalizeRecipeType(r.recipeType),
     title: r.title,
     description: r.description,
@@ -388,6 +532,7 @@ export function listDeletedRecipes(): RecipeSummary[] {
     panSize: r.panSize,
     altitudeEnabled: Boolean(r.altitudeEnabled),
     heroPhoto: null,
+    ingredients: [],
     tags: [],
     commentCount: 0,
     lastCommentAt: null,
@@ -397,6 +542,120 @@ export function listDeletedRecipes(): RecipeSummary[] {
     updatedAt: r.updatedAt,
     deletedAt: r.deletedAt,
   }))
+}
+
+export interface RecipeFamilyBundle {
+  rootRecipe: Recipe
+  activeRecipe: Recipe
+  remixes: RemixTabSummary[]
+  sharedComments: Comment[]
+  fallbackHeroPhoto: Photo | null
+}
+
+/**
+ * Loads a recipe family bundle (root Original, active Original or Remix, sibling remix tabs,
+ * shared chronological comments tagged with remix labels, and parent hero photo fallback).
+ */
+export function getRecipeFamilyBundle(
+  recipeOrRemixId: string,
+  requestedRemixId?: string,
+): RecipeFamilyBundle | null {
+  const db = getDb()
+  const target = db.select().from(recipes).where(eq(recipes.id, recipeOrRemixId)).get()
+  if (!target || target.deletedAt) return null
+
+  let rootRow = target
+  if (target.parentRecipeId) {
+    const parent = db.select().from(recipes).where(eq(recipes.id, target.parentRecipeId)).get()
+    if (parent && !parent.deletedAt) {
+      rootRow = parent
+    }
+  }
+
+  const siblingRemixRows = db
+    .select()
+    .from(recipes)
+    .where(eq(recipes.parentRecipeId, rootRow.id))
+    .orderBy(asc(recipes.createdAt))
+    .all()
+    .filter((r) => !r.deletedAt)
+
+  let activeRow = rootRow
+  if (requestedRemixId) {
+    const match = siblingRemixRows.find((r) => r.id === requestedRemixId)
+    if (match) activeRow = match
+  } else if (target.id !== rootRow.id) {
+    activeRow = target
+  }
+
+  const rootRecipe = hydrateRecipe(rootRow, { includeComments: false })
+  const activeRecipe =
+    activeRow.id === rootRow.id ? rootRecipe : hydrateRecipe(activeRow, { includeComments: false })
+
+  const remixes: RemixTabSummary[] = siblingRemixRows.map((r) => ({
+    id: r.id,
+    remixLabel: r.remixLabel || `${r.createdBy}'s Remix`,
+    remixNote: r.remixNote,
+    createdBy: r.createdBy,
+    updatedAt: r.updatedAt,
+  }))
+
+  const familyIds = [rootRow.id, ...siblingRemixRows.map((r) => r.id)]
+  const labelByRecipeId = new Map<string, string | null>([[rootRow.id, null]])
+  for (const r of remixes) {
+    labelByRecipeId.set(r.id, r.remixLabel)
+  }
+
+  const familyCommentRows = db
+    .select()
+    .from(comments)
+    .where(inArray(comments.recipeId, familyIds))
+    .orderBy(asc(comments.createdAt))
+    .all()
+
+  const familyPhotos = db
+    .select()
+    .from(photos)
+    .where(inArray(photos.recipeId, familyIds))
+    .orderBy(asc(photos.createdAt))
+    .all()
+    .map(mapPhotoRow)
+
+  const photosByComment = new Map<string, Photo[]>()
+  for (const p of familyPhotos) {
+    if (p.commentId) {
+      const arr = photosByComment.get(p.commentId) ?? []
+      arr.push(p)
+      photosByComment.set(p.commentId, arr)
+    }
+  }
+
+  const sharedComments: Comment[] = familyCommentRows.map((c) => ({
+    id: c.id,
+    recipeId: c.recipeId,
+    recipeLabel: labelByRecipeId.get(c.recipeId) ?? null,
+    authorName: c.authorName,
+    body: c.body,
+    createdAt: c.createdAt,
+    updatedAt: c.updatedAt,
+    photos: photosByComment.get(c.id) ?? [],
+  }))
+
+  const fallbackHeroPhoto =
+    (rootRecipe.heroPhotoId
+      ? rootRecipe.photos.find((p) => p.id === rootRecipe.heroPhotoId) ??
+        familyPhotos.find((p) => p.id === rootRecipe.heroPhotoId)
+      : undefined) ??
+    rootRecipe.photos[0] ??
+    null
+
+  return {
+    rootRecipe,
+    activeRecipe,
+    remixes,
+    sharedComments,
+    fallbackHeroPhoto,
+  }
 }
 
 export function getRecipeById(
@@ -437,9 +696,16 @@ export function getScopedSharePhoto(token: string, photoId: string): Photo | nul
   if (!recipe || recipe.deletedAt) return null
 
   const photo = db.select().from(photos).where(eq(photos.id, photoId)).get()
-  if (!photo || photo.recipeId !== recipe.id) return null
-  // Comment photos are private unless they are the recipe's own non-comment gallery/hero photo
-  if (photo.commentId !== null && recipe.heroPhotoId !== photo.id) return null
+  if (!photo) return null
+  const isDirectMatch = photo.recipeId === recipe.id
+  const isParentFallbackHero =
+    Boolean(recipe.parentRecipeId) &&
+    photo.recipeId === recipe.parentRecipeId &&
+    photo.commentId === null
+  const isPromotedHero = recipe.heroPhotoId === photo.id
+  if (!isDirectMatch && !isParentFallbackHero && !isPromotedHero) return null
+  // Comment photos are private unless explicitly promoted as this recipe's hero photo
+  if (photo.commentId !== null && !isPromotedHero) return null
 
   return mapPhotoRow(photo)
 }
@@ -484,6 +750,14 @@ function hydrateRecipe(
     (p) => p.commentId === null || p.id === row.heroPhotoId,
   )
 
+  // If heroPhotoId points to a promoted family photo (e.g. from a shared comment on a sibling/parent), include it
+  if (row.heroPhotoId && !galleryPhotos.some((p) => p.id === row.heroPhotoId)) {
+    const externalHero = db.select().from(photos).where(eq(photos.id, row.heroPhotoId)).get()
+    if (externalHero) {
+      galleryPhotos.unshift(mapPhotoRow(externalHero))
+    }
+  }
+
   let hydratedComments: Comment[] = []
   if (options.includeComments) {
     const commentRows = db
@@ -516,6 +790,9 @@ function hydrateRecipe(
   return {
     id: row.id,
     shareToken: options.includeComments ? row.shareToken : row.shareToken,
+    parentRecipeId: row.parentRecipeId,
+    remixLabel: row.remixLabel,
+    remixNote: row.remixNote,
     recipeType: normalizeRecipeType(row.recipeType),
     title: row.title,
     description: row.description,
@@ -548,6 +825,9 @@ function hydrateRecipe(
 
 function canonicalizeSnapshot(snapshot: RecipeSnapshot): RecipeSnapshot {
   return {
+    parentRecipeId: snapshot.parentRecipeId || null,
+    remixLabel: snapshot.remixLabel || null,
+    remixNote: snapshot.remixNote || null,
     recipeType: normalizeRecipeType(snapshot.recipeType),
     title: snapshot.title,
     description: snapshot.description || null,
@@ -591,6 +871,9 @@ function canonicalizeSnapshot(snapshot: RecipeSnapshot): RecipeSnapshot {
 
 function buildSnapshot(recipe: Recipe): RecipeSnapshot {
   return canonicalizeSnapshot({
+    parentRecipeId: recipe.parentRecipeId,
+    remixLabel: recipe.remixLabel,
+    remixNote: recipe.remixNote,
     recipeType: recipe.recipeType,
     title: recipe.title,
     description: recipe.description,
@@ -614,8 +897,18 @@ function buildSnapshot(recipe: Recipe): RecipeSnapshot {
   })
 }
 
-function buildSnapshotFromInput(input: RecipeInput, fallbackHeroPhotoId: string | null): RecipeSnapshot {
+function buildSnapshotFromInput(
+  input: RecipeInput,
+  fallbackHeroPhotoId: string | null,
+  fallbackParentRecipeId: string | null,
+): RecipeSnapshot {
   return canonicalizeSnapshot({
+    parentRecipeId:
+      input.parentRecipeId !== undefined
+        ? input.parentRecipeId || null
+        : fallbackParentRecipeId,
+    remixLabel: input.remixLabel || null,
+    remixNote: input.remixNote || null,
     recipeType: normalizeRecipeType(input.recipeType),
     title: input.title,
     description: input.description || null,
@@ -683,10 +976,23 @@ export function createRecipe(input: RecipeInput): Recipe {
   const id = createRecipeId(input.title)
   const ts = nowIso()
 
+  // Enforce 1-level hierarchy: remixing a remix always links to the original root recipe
+  let resolvedParentId: string | null = input.parentRecipeId || null
+  if (resolvedParentId) {
+    const parentRow = db.select().from(recipes).where(eq(recipes.id, resolvedParentId)).get()
+    if (!parentRow || parentRow.deletedAt) {
+      throw new Error('Parent recipe not found')
+    }
+    resolvedParentId = parentRow.parentRecipeId || parentRow.id
+  }
+
   const tx = sqlite.transaction(() => {
     db.insert(recipes)
       .values({
         id,
+        parentRecipeId: resolvedParentId,
+        remixLabel: resolvedParentId ? input.remixLabel?.trim() || `${input.authorName}'s Remix` : null,
+        remixNote: resolvedParentId ? input.remixNote?.trim() || null : null,
         recipeType: normalizeRecipeType(input.recipeType),
         title: input.title,
         description: input.description || null,
@@ -761,7 +1067,7 @@ export function updateRecipe(id: string, input: RecipeInput): Recipe {
   }
 
   const priorSnapshot = buildSnapshot(prior)
-  const nextSnapshot = buildSnapshotFromInput(input, prior.heroPhotoId)
+  const nextSnapshot = buildSnapshotFromInput(input, prior.heroPhotoId, prior.parentRecipeId)
 
   // Skip no-op saves so unchanged submits don't create duplicate revisions
   if (JSON.stringify(priorSnapshot) === JSON.stringify(nextSnapshot)) {
@@ -785,6 +1091,12 @@ export function updateRecipe(id: string, input: RecipeInput): Recipe {
     // 2. Update recipe metadata
     db.update(recipes)
       .set({
+        remixLabel: prior.parentRecipeId
+          ? input.remixLabel?.trim() || prior.remixLabel
+          : input.remixLabel || null,
+        remixNote: prior.parentRecipeId
+          ? input.remixNote?.trim() || prior.remixNote
+          : input.remixNote || null,
         recipeType: normalizeRecipeType(input.recipeType),
         title: input.title,
         description: input.description || null,
@@ -880,6 +1192,9 @@ export function restoreRecipeRevision(
 
   const snapshot = JSON.parse(rev.snapshotJson) as RecipeSnapshot
   return updateRecipe(recipeId, {
+    parentRecipeId: snapshot.parentRecipeId ?? undefined,
+    remixLabel: snapshot.remixLabel ?? null,
+    remixNote: snapshot.remixNote ?? null,
     recipeType: normalizeRecipeType(snapshot.recipeType),
     title: snapshot.title,
     description: snapshot.description,
@@ -915,16 +1230,44 @@ export function softDeleteRecipe(id: string, deletedBy?: string): void {
   const sqlite = getSqlite()
   const ts = nowIso()
 
-  db.update(recipes)
-    .set({
-      deletedAt: ts,
-      updatedAt: ts,
-      ...(deletedBy ? { updatedBy: deletedBy } : {}),
-    })
-    .where(eq(recipes.id, id))
-    .run()
+  const tx = sqlite.transaction(() => {
+    db.update(recipes)
+      .set({
+        deletedAt: ts,
+        updatedAt: ts,
+        ...(deletedBy ? { updatedBy: deletedBy } : {}),
+      })
+      .where(eq(recipes.id, id))
+      .run()
 
-  syncRecipeFts(sqlite, id)
+    // If a root recipe with active remixes is deleted, promote the oldest remix to root so none are orphaned
+    const activeChildren = db
+      .select()
+      .from(recipes)
+      .where(eq(recipes.parentRecipeId, id))
+      .orderBy(asc(recipes.createdAt))
+      .all()
+      .filter((r) => !r.deletedAt)
+
+    if (activeChildren.length > 0) {
+      const [promoted, ...rest] = activeChildren
+      db.update(recipes)
+        .set({ parentRecipeId: null, updatedAt: ts })
+        .where(eq(recipes.id, promoted.id))
+        .run()
+      for (const sibling of rest) {
+        db.update(recipes)
+          .set({ parentRecipeId: promoted.id, updatedAt: ts })
+          .where(eq(recipes.id, sibling.id))
+          .run()
+      }
+      syncRecipeFts(sqlite, promoted.id)
+    }
+
+    syncRecipeFts(sqlite, id)
+  })
+
+  tx()
 }
 
 export function restoreDeletedRecipe(id: string): Recipe {
@@ -1036,7 +1379,20 @@ export async function deletePhoto(photoId: string): Promise<void> {
 export function promotePhotoToHero(recipeId: string, photoId: string): void {
   const db = getDb()
   const photo = db.select().from(photos).where(eq(photos.id, photoId)).get()
-  if (!photo || photo.recipeId !== recipeId) {
+  const target = db.select().from(recipes).where(eq(recipes.id, recipeId)).get()
+  if (!photo || !target) {
+    throw new Error('Photo does not belong to this recipe')
+  }
+  const photoOwner =
+    photo.recipeId === recipeId
+      ? target
+      : db.select().from(recipes).where(eq(recipes.id, photo.recipeId)).get()
+  if (!photoOwner) {
+    throw new Error('Photo does not belong to this recipe')
+  }
+  const targetRoot = target.parentRecipeId || target.id
+  const photoRoot = photoOwner.parentRecipeId || photoOwner.id
+  if (targetRoot !== photoRoot) {
     throw new Error('Photo does not belong to this recipe')
   }
   db.update(recipes)
@@ -1164,59 +1520,135 @@ export async function deleteComment(commentId: string): Promise<void> {
   db.delete(comments).where(eq(comments.id, commentId)).run()
 }
 
-export function getHomeContextForAi(): LiveHomeContext {
-  const db = getDb()
-  const settings = getAppSettings()
-  const allRecipes = db
-    .select({ id: recipes.id, recipeType: recipes.recipeType, title: recipes.title })
-    .from(recipes)
-    .where(isNull(recipes.deletedAt))
-    .orderBy(desc(recipes.updatedAt))
-    .limit(100)
-    .all()
+export interface AiLibrarySnapshot {
+  totalRecipes: number
+  foodCount: number
+  drinkCount: number
+  remixCount: number
+  tags: string[]
+}
 
-  if (allRecipes.length === 0) {
-    return { kind: 'home', altitudeFt: settings.defaultAltitudeFt, recipes: [] }
-  }
-
-  const ids = allRecipes.map((r) => r.id)
-  const tagJoins = db
-    .select({ recipeId: recipeTags.recipeId, name: tags.name })
-    .from(recipeTags)
-    .innerJoin(tags, eq(recipeTags.tagId, tags.id))
-    .where(inArray(recipeTags.recipeId, ids))
-    .all()
-
-  const ingRows = db
-    .select({ recipeId: ingredients.recipeId, name: ingredients.name })
-    .from(ingredients)
-    .where(inArray(ingredients.recipeId, ids))
-    .orderBy(asc(ingredients.sortOrder))
-    .all()
-
-  const tagsMap = new Map<string, string[]>()
-  for (const row of tagJoins) {
-    const arr = tagsMap.get(row.recipeId) ?? []
-    arr.push(row.name)
-    tagsMap.set(row.recipeId, arr)
-  }
-
-  const ingMap = new Map<string, string[]>()
-  for (const row of ingRows) {
-    const arr = ingMap.get(row.recipeId) ?? []
-    if (arr.length < 12) arr.push(row.name)
-    ingMap.set(row.recipeId, arr)
+export function getLibrarySnapshotForAi(): AiLibrarySnapshot {
+  ensureSampleRecipesSeeded()
+  const sqlite = getSqlite()
+  const counts = sqlite
+    .prepare(
+      `SELECT
+         SUM(CASE WHEN parent_recipe_id IS NULL THEN 1 ELSE 0 END) AS total_root,
+         SUM(CASE WHEN parent_recipe_id IS NULL AND recipe_type != 'drink' THEN 1 ELSE 0 END) AS food_count,
+         SUM(CASE WHEN parent_recipe_id IS NULL AND recipe_type = 'drink' THEN 1 ELSE 0 END) AS drink_count,
+         SUM(CASE WHEN parent_recipe_id IS NOT NULL THEN 1 ELSE 0 END) AS remix_count
+       FROM recipes
+       WHERE deleted_at IS NULL`,
+    )
+    .get() as {
+    total_root: number | null
+    food_count: number | null
+    drink_count: number | null
+    remix_count: number | null
   }
 
   return {
+    totalRecipes: counts.total_root ?? 0,
+    foodCount: counts.food_count ?? 0,
+    drinkCount: counts.drink_count ?? 0,
+    remixCount: counts.remix_count ?? 0,
+    tags: listAllTags().map((t) => t.name),
+  }
+}
+
+export function getHomeContextForAi(): LiveHomeContext {
+  const settings = getAppSettings()
+  const snapshot = getLibrarySnapshotForAi()
+  return {
     kind: 'home',
     altitudeFt: settings.defaultAltitudeFt,
-    recipes: allRecipes.map((r) => ({
-      id: r.id,
-      recipeType: normalizeRecipeType(r.recipeType),
-      title: r.title,
-      tags: tagsMap.get(r.id) ?? [],
-      keyIngredients: ingMap.get(r.id) ?? [],
-    })),
+    totalRecipes: snapshot.totalRecipes,
   }
+}
+
+function normalizeFeedbackCategory(raw: string | null | undefined): FeedbackCategory {
+  if (
+    raw === 'recipe-request' ||
+    raw === 'feature' ||
+    raw === 'bug' ||
+    raw === 'ux' ||
+    raw === 'other'
+  ) {
+    return raw
+  }
+  return 'other'
+}
+
+function normalizeFeedbackStatus(raw: string | null | undefined): FeedbackStatus {
+  return raw === 'resolved' ? 'resolved' : 'open'
+}
+
+function mapFeedbackRow(row: typeof appFeedback.$inferSelect): AppFeedback {
+  return {
+    id: row.id,
+    category: normalizeFeedbackCategory(row.category),
+    summary: row.summary,
+    details: row.details,
+    submittedBy: row.submittedBy,
+    pageContext: row.pageContext,
+    status: normalizeFeedbackStatus(row.status),
+    createdAt: row.createdAt,
+  }
+}
+
+export function createFeedback(input: {
+  category: FeedbackCategory
+  summary: string
+  details: string
+  submittedBy: string
+  pageContext?: string | null
+}): AppFeedback {
+  const db = getDb()
+  const id = `fb-${nanoid(10)}`
+  const createdAt = nowIso()
+  const row = {
+    id,
+    category: normalizeFeedbackCategory(input.category),
+    summary: input.summary.trim().slice(0, 200),
+    details: input.details.trim().slice(0, 4000),
+    submittedBy: input.submittedBy.trim().slice(0, 80) || 'Family Member',
+    pageContext: input.pageContext?.trim().slice(0, 200) || null,
+    status: 'open' as const,
+    createdAt,
+  }
+  db.insert(appFeedback).values(row).run()
+  return mapFeedbackRow(row)
+}
+
+export function listFeedback(): AppFeedback[] {
+  const db = getDb()
+  const rows = db
+    .select()
+    .from(appFeedback)
+    .orderBy(desc(appFeedback.createdAt))
+    .all()
+  // Sort open items first, then resolved, preserving newest-first within each group
+  return rows
+    .map(mapFeedbackRow)
+    .sort((a, b) => {
+      if (a.status !== b.status) return a.status === 'open' ? -1 : 1
+      return b.createdAt.localeCompare(a.createdAt)
+    })
+}
+
+export function updateFeedbackStatus(id: string, status: FeedbackStatus): AppFeedback | null {
+  const db = getDb()
+  const normalized = normalizeFeedbackStatus(status)
+  db.update(appFeedback)
+    .set({ status: normalized })
+    .where(eq(appFeedback.id, id))
+    .run()
+  const updated = db.select().from(appFeedback).where(eq(appFeedback.id, id)).get()
+  return updated ? mapFeedbackRow(updated) : null
+}
+
+export function deleteFeedback(id: string): void {
+  const db = getDb()
+  db.delete(appFeedback).where(eq(appFeedback.id, id)).run()
 }

@@ -3,9 +3,12 @@ import { Link } from '@tanstack/react-router'
 import {
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   Flame,
+  GitFork,
   Martini,
   Minus,
   Mountain,
@@ -18,6 +21,7 @@ import {
   ExternalLink,
 } from 'lucide-react'
 import type { MeasureMode, Photo, Recipe } from '@/lib/types'
+import type { RemixDiffSummary } from '@/lib/remix-diff'
 import { formatIngredientForDisplay } from '@/lib/density'
 import {
   computeMultiplierFromServings,
@@ -38,8 +42,17 @@ export interface CookingState {
   highAltitude: boolean
 }
 
+export interface RemixBannerInfo {
+  label: string
+  note: string | null
+  authorName: string
+  diff: RemixDiffSummary
+}
+
 interface RecipeCardViewProps {
   recipe: Recipe
+  fallbackHeroPhoto?: Photo | null
+  remixBanner?: RemixBannerInfo | null
   altitudeFt: number
   defaultHighAltitudeOn?: boolean
   isPublicShare?: boolean
@@ -56,6 +69,8 @@ interface ChecklistPersistence {
 
 export function RecipeCardView({
   recipe,
+  fallbackHeroPhoto = null,
+  remixBanner = null,
   altitudeFt,
   defaultHighAltitudeOn = false,
   isPublicShare = false,
@@ -78,6 +93,7 @@ export function RecipeCardView({
   const [checkedSteps, setCheckedSteps] = useState<Set<string>>(new Set())
   const [copied, setCopied] = useState(false)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
+  const [showRemixDiff, setShowRemixDiff] = useState(false)
 
   // Reset mode when switching recipes or between food/drink
   useEffect(() => {
@@ -136,20 +152,24 @@ export function RecipeCardView({
       const match = recipe.photos.find((p) => p.id === recipe.heroPhotoId)
       if (match) return match
     }
-    return recipe.photos[0] ?? null
-  }, [recipe.heroPhotoId, recipe.photos])
+    return recipe.photos[0] ?? fallbackHeroPhoto ?? null
+  }, [recipe.heroPhotoId, recipe.photos, fallbackHeroPhoto])
 
-  const lightboxPhotos: LightboxPhoto[] = useMemo(
-    () =>
-      recipe.photos.map((p) => ({
-        id: p.id,
-        src: photoSrc(p, false),
-        caption: p.caption,
-        uploadedBy: isPublicShare ? undefined : p.uploadedBy,
-        isHero: p.id === (recipe.heroPhotoId ?? heroPhoto?.id),
-      })),
-    [recipe.photos, recipe.heroPhotoId, heroPhoto, isPublicShare, shareToken],
-  )
+  const lightboxPhotos: LightboxPhoto[] = useMemo(() => {
+    const base =
+      recipe.photos.length > 0
+        ? recipe.photos
+        : fallbackHeroPhoto
+          ? [fallbackHeroPhoto]
+          : []
+    return base.map((p) => ({
+      id: p.id,
+      src: photoSrc(p, false),
+      caption: p.caption,
+      uploadedBy: isPublicShare ? undefined : p.uploadedBy,
+      isHero: p.id === (recipe.heroPhotoId ?? heroPhoto?.id),
+    }))
+  }, [recipe.photos, fallbackHeroPhoto, recipe.heroPhotoId, heroPhoto, isPublicShare, shareToken])
 
   const hasAltitudeData =
     !isDrink &&
@@ -327,6 +347,76 @@ export function RecipeCardView({
               <p className="mt-2.5 max-w-2xl text-base leading-relaxed text-espresso-soft">
                 {recipe.description}
               </p>
+            )}
+
+            {remixBanner && (
+              <div className="mt-4 rounded-2xl border border-plum/25 bg-plum-soft/70 px-4 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-plum px-2.5 py-0.5 text-[11px] font-semibold text-paper">
+                      <GitFork className="h-3 w-3" />
+                      {remixBanner.label}
+                    </span>
+                    <span className="text-xs text-espresso-muted">
+                      Remixed by <strong className="font-medium text-espresso">{remixBanner.authorName}</strong>
+                    </span>
+                  </div>
+
+                  {remixBanner.diff.details.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowRemixDiff((v) => !v)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-plum transition hover:bg-paper/80"
+                    >
+                      {showRemixDiff ? 'Hide diff' : 'Compare to Original'}
+                      {showRemixDiff ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {remixBanner.note && (
+                  <p className="mt-2 text-sm leading-relaxed text-espresso">
+                    {remixBanner.note}
+                  </p>
+                )}
+
+                {remixBanner.diff.chips.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {remixBanner.diff.chips.map((chip) => (
+                      <span
+                        key={chip}
+                        className="rounded-full border border-plum/20 bg-paper/90 px-2.5 py-0.5 text-[11px] font-semibold text-espresso-soft"
+                      >
+                        {chip}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {showRemixDiff && remixBanner.diff.details.length > 0 && (
+                  <ul className="mt-3 space-y-1 border-t border-plum/15 pt-2.5 text-xs text-espresso-soft">
+                    {remixBanner.diff.details.map((d, i) => (
+                      <li key={i} className="flex items-start gap-1.5">
+                        <span
+                          className={cn(
+                            'mt-1 h-1.5 w-1.5 shrink-0 rounded-full',
+                            d.kind === 'added'
+                              ? 'bg-sage'
+                              : d.kind === 'removed'
+                                ? 'bg-rust'
+                                : 'bg-plum',
+                          )}
+                        />
+                        <span>{d.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             )}
 
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-espresso-muted">
@@ -910,15 +1000,26 @@ export function RecipeCardView({
                           : 'border-border-warm/80 bg-cream/35 hover:border-butter hover:bg-butter-soft/25',
                       )}
                     >
-                      <span
-                        className={cn(
-                          'flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-display text-sm font-semibold transition',
-                          isDone
-                            ? 'bg-sage text-paper'
-                            : 'bg-espresso text-paper group-hover:bg-rust',
+                      <span className="relative flex h-7 w-7 shrink-0 items-center justify-center">
+                        {isDone ? (
+                          <span className="flex h-6 w-6 items-center justify-center rounded-lg border-2 border-sage bg-sage text-paper">
+                            <Check className="h-3.5 w-3.5 stroke-[3]" />
+                          </span>
+                        ) : (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="absolute inset-0 flex items-center justify-center rounded-full bg-espresso font-display text-sm font-semibold text-paper transition-[opacity,transform] duration-150 ease-out group-hover:scale-75 group-hover:opacity-0 group-focus-visible:scale-75 group-focus-visible:opacity-0"
+                            >
+                              {idx + 1}
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="absolute inset-0.5 scale-75 rounded-lg border-2 border-rust bg-paper opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover:scale-100 group-hover:opacity-100 group-focus-visible:scale-100 group-focus-visible:opacity-100"
+                            />
+                            <span className="sr-only">Step {idx + 1}</span>
+                          </>
                         )}
-                      >
-                        {isDone ? <Check className="h-4 w-4 stroke-[2.75]" /> : idx + 1}
                       </span>
                       <p
                         className={cn(

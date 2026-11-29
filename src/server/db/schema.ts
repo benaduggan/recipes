@@ -13,6 +13,9 @@ export const recipes = sqliteTable(
   {
     id: text('id').primaryKey(),
     shareToken: text('share_token').unique(),
+    parentRecipeId: text('parent_recipe_id'),
+    remixLabel: text('remix_label'),
+    remixNote: text('remix_note'),
     recipeType: text('recipe_type').notNull().default('food'),
     title: text('title').notNull(),
     description: text('description'),
@@ -44,6 +47,7 @@ export const recipes = sqliteTable(
     index('idx_recipes_deleted_at').on(t.deletedAt),
     index('idx_recipes_share_token').on(t.shareToken),
     index('idx_recipes_recipe_type').on(t.recipeType),
+    index('idx_recipes_parent_recipe_id').on(t.parentRecipeId),
   ],
 )
 
@@ -164,3 +168,23 @@ export const appSettings = sqliteTable('app_settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
 })
+
+export const appFeedback = sqliteTable(
+  'app_feedback',
+  {
+    id: text('id').primaryKey(),
+    category: text('category').notNull().default('feature'),
+    summary: text('summary').notNull(),
+    details: text('details').notNull(),
+    submittedBy: text('submitted_by').notNull(),
+    pageContext: text('page_context'),
+    status: text('status').notNull().default('open'),
+    createdAt: text('created_at')
+      .notNull()
+      .default(sql`CURRENT_TIMESTAMP`),
+  },
+  (t) => [
+    index('idx_app_feedback_status').on(t.status),
+    index('idx_app_feedback_created_at').on(t.createdAt),
+  ],
+)

@@ -4,8 +4,11 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CheckCircle2,
+  Circle,
   DatabaseBackup,
   Loader2,
+  MessageSquarePlus,
   Mountain,
   ShieldCheck,
   Sparkles,
@@ -13,12 +16,41 @@ import {
   UserRound,
 } from 'lucide-react'
 import {
+  deleteFeedbackFn,
   getSettingsPageDataFn,
   triggerBackupFn,
+  updateFeedbackStatusFn,
   updateSettingsFn,
 } from '@/server/fns'
+import type { AppFeedback, FeedbackCategory } from '@/lib/types'
 import { useAppContext } from '@/components/AppContext'
 import { formatBytes, formatShortDate } from '@/lib/utils'
+
+const FEEDBACK_CATEGORY_META: Record<
+  FeedbackCategory,
+  { label: string; className: string }
+> = {
+  'recipe-request': {
+    label: 'Recipe Request',
+    className: 'bg-butter-soft text-espresso',
+  },
+  feature: {
+    label: 'Feature',
+    className: 'bg-plum-soft text-plum',
+  },
+  bug: {
+    label: 'Bug',
+    className: 'bg-rust-soft text-rust',
+  },
+  ux: {
+    label: 'UX',
+    className: 'bg-alpine-soft text-alpine',
+  },
+  other: {
+    label: 'Other',
+    className: 'bg-cream-deep text-espresso-soft',
+  },
+}
 
 export const Route = createFileRoute('/_app/settings')({
   loader: async () => getSettingsPageDataFn(),
@@ -36,11 +68,47 @@ function SettingsPage() {
   )
   const [nameInput, setNameInput] = useState(authorName)
   const [backups, setBackups] = useState(initial.backups)
+  const [feedbackItems, setFeedbackItems] = useState<AppFeedback[]>(initial.feedback)
+  const [busyFeedbackId, setBusyFeedbackId] = useState<string | null>(null)
   const [savingAlt, setSavingAlt] = useState(false)
   const [savedAlt, setSavedAlt] = useState(false)
   const [savedName, setSavedName] = useState(false)
   const [backingUp, setBackingUp] = useState(false)
   const [backupMessage, setBackupMessage] = useState<string | null>(null)
+
+  const openFeedbackCount = feedbackItems.filter((f) => f.status === 'open').length
+
+  const handleToggleFeedbackStatus = async (item: AppFeedback) => {
+    const nextStatus = item.status === 'open' ? 'resolved' : 'open'
+    setBusyFeedbackId(item.id)
+    try {
+      const updated = await updateFeedbackStatusFn({
+        data: { id: item.id, status: nextStatus },
+      })
+      if (updated) {
+        setFeedbackItems((prev) =>
+          prev
+            .map((f) => (f.id === item.id ? updated : f))
+            .sort((a, b) => {
+              if (a.status !== b.status) return a.status === 'open' ? -1 : 1
+              return b.createdAt.localeCompare(a.createdAt)
+            }),
+        )
+      }
+    } finally {
+      setBusyFeedbackId(null)
+    }
+  }
+
+  const handleDeleteFeedback = async (id: string) => {
+    setBusyFeedbackId(id)
+    try {
+      await deleteFeedbackFn({ data: { id } })
+      setFeedbackItems((prev) => prev.filter((f) => f.id !== id))
+    } finally {
+      setBusyFeedbackId(null)
+    }
+  }
 
   const handleSaveAltitude = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -198,7 +266,7 @@ function SettingsPage() {
         <div className="mb-2 flex items-center gap-2.5">
           <Sparkles className="h-5 w-5 text-rust" />
           <h2 className="font-display text-xl font-semibold text-espresso">
-            AI Sous-Chef &amp; Ingestion
+            Sue (AI Sous-Chef) &amp; Ingestion
           </h2>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -215,6 +283,120 @@ function SettingsPage() {
             Model: {initial.settings.aiModel}
           </span>
         </div>
+      </section>
+
+      {/* Feedback & Recipe Requests (logged by Sue) */}
+      <section className="recipe-paper rounded-3xl p-6">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <MessageSquarePlus className="h-5 w-5 text-rust" />
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-xl font-semibold text-espresso">
+                  Feedback &amp; Recipe Requests
+                </h2>
+                {openFeedbackCount > 0 && (
+                  <span className="rounded-full bg-butter-soft px-2.5 py-0.5 text-xs font-semibold text-espresso">
+                    {openFeedbackCount} open
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-espresso-muted">
+                App ideas, bug reports, and recipe requests logged while chatting with Sue.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {feedbackItems.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-border-warm bg-cream/40 px-4 py-5 text-center text-xs text-espresso-muted">
+            Nothing logged yet. Tell Sue about a recipe you want added or a feature idea and it will
+            appear here.
+          </p>
+        ) : (
+          <ul className="space-y-2.5">
+            {feedbackItems.map((item) => {
+              const cat = FEEDBACK_CATEGORY_META[item.category] ?? FEEDBACK_CATEGORY_META.other
+              const isResolved = item.status === 'resolved'
+              const isBusy = busyFeedbackId === item.id
+              return (
+                <li
+                  key={item.id}
+                  className={`rounded-2xl border p-4 transition ${
+                    isResolved
+                      ? 'border-border-warm/60 bg-cream/35 opacity-70'
+                      : 'border-border-warm bg-paper'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${cat.className}`}
+                        >
+                          {cat.label}
+                        </span>
+                        <span className="text-[11px] font-medium text-espresso-muted">
+                          {item.submittedBy} · {formatShortDate(item.createdAt)}
+                        </span>
+                        {item.pageContext && (
+                          <span className="truncate text-[11px] text-espresso-muted/80">
+                            · {item.pageContext}
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className={`text-sm font-semibold text-espresso ${
+                          isResolved ? 'line-through' : ''
+                        }`}
+                      >
+                        {item.summary}
+                      </div>
+                      {item.details && item.details !== item.summary && (
+                        <p className="whitespace-pre-wrap text-xs leading-relaxed text-espresso-soft">
+                          {item.details}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleToggleFeedbackStatus(item)}
+                        title={isResolved ? 'Reopen item' : 'Mark resolved'}
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium transition disabled:opacity-50 ${
+                          isResolved
+                            ? 'bg-sage-soft text-sage hover:bg-sage-soft/80'
+                            : 'border border-border-warm bg-cream text-espresso-soft hover:border-sage/40 hover:text-sage'
+                        }`}
+                      >
+                        {isResolved ? (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        ) : (
+                          <Circle className="h-3.5 w-3.5" />
+                        )}
+                        <span className="hidden sm:inline">
+                          {isResolved ? 'Resolved' : 'Resolve'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleDeleteFeedback(item.id)}
+                        title="Delete feedback item"
+                        aria-label="Delete feedback item"
+                        className="cursor-pointer rounded-lg p-1.5 text-espresso-muted transition hover:bg-rust-soft hover:text-rust disabled:opacity-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
       </section>
 
       {/* Recently Deleted Recipes */}

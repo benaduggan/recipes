@@ -191,6 +191,393 @@ const MASS_UNIT_TO_GRAMS: Record<string, number> = {
 const GRAMS_PER_OUNCE = 28.3495
 const ML_PER_CUP = 236.588
 
+const US_VOLUME_LADDER_CUPS: Record<string, number> = {
+  tsp: 1 / 48,
+  teaspoon: 1 / 48,
+  teaspoons: 1 / 48,
+  tbsp: 1 / 16,
+  tbs: 1 / 16,
+  tablespoon: 1 / 16,
+  tablespoons: 1 / 16,
+  cup: 1,
+  cups: 1,
+  c: 1,
+  pt: 2,
+  pint: 2,
+  pints: 2,
+  qt: 4,
+  quart: 4,
+  quarts: 4,
+  gal: 16,
+  gallon: 16,
+  gallons: 16,
+}
+
+type CanonicalUnit =
+  | 'pinch'
+  | 'tsp'
+  | 'tbsp'
+  | 'cup'
+  | 'quart'
+  | 'gallon'
+  | 'mL'
+  | 'L'
+  | 'oz'
+  | 'lb'
+  | 'g'
+
+interface SteppedQuantity {
+  value: number
+  unit: CanonicalUnit | null // null = keep original unit
+  isMetric?: boolean
+}
+
+const STANDARD_CUP_FRACTIONS = [0, 0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1]
+
+function isCleanStandardCup(cups: number, tolerance = 0.015): boolean {
+  const frac = cups - Math.floor(cups)
+  return STANDARD_CUP_FRACTIONS.some((target) => Math.abs(frac - target) <= tolerance)
+}
+
+function isCleanHalfStep(value: number, tolerance = 0.05): boolean {
+  const nearestHalf = Math.round(value * 2) / 2
+  return Math.abs(value - nearestHalf) <= tolerance
+}
+
+function isCleanQuarterStep(value: number, tolerance = 0.02): boolean {
+  const nearestQuarter = Math.round(value * 4) / 4
+  return Math.abs(value - nearestQuarter) <= tolerance
+}
+
+function stepDownFromCups(cups: number): SteppedQuantity {
+  if (cups >= 1 - 0.015) {
+    return { value: cups, unit: 'cup' }
+  }
+  if (cups >= 0.25 - 0.01) {
+    return { value: cups, unit: 'cup' }
+  }
+  const tbsp = cups * 16
+  if (tbsp >= 1 - 0.04) {
+    return { value: tbsp, unit: 'tbsp' }
+  }
+  const tsp = cups * 48
+  if (tsp < 0.08) {
+    return { value: 1, unit: 'pinch' }
+  }
+  return { value: tsp, unit: 'tsp' }
+}
+
+function resolveSteppedSingle(
+  scaledValue: number,
+  unitLower: string,
+  name: string,
+  isScaled: boolean,
+  treatOzAsFluid: boolean,
+): SteppedQuantity {
+  // 1. Butter / margarine sticks: only step down if smaller than ¼ stick (< 2 tbsp)
+  if (
+    (unitLower === 'stick' || unitLower === 'sticks') &&
+    /butter|margarine/i.test(name)
+  ) {
+    if (scaledValue < 0.25 - 0.01) {
+      return stepDownFromCups(scaledValue * 0.5)
+    }
+    return { value: scaledValue, unit: null }
+  }
+
+  // 2. US kitchen volume ladder (tsp <-> tbsp <-> cup <-> qt <-> gal)
+  const cupsPerUnit = US_VOLUME_LADDER_CUPS[unitLower]
+  if (cupsPerUnit != null) {
+    const cups = scaledValue * cupsPerUnit
+
+    // Gallons
+    if (unitLower === 'gal' || unitLower === 'gallon' || unitLower === 'gallons') {
+      if (scaledValue < 0.5 - 0.01) {
+        if (cups >= 2 - 0.02) return { value: cups / 4, unit: 'quart' }
+        return stepDownFromCups(cups)
+      }
+      return { value: scaledValue, unit: null }
+    }
+
+    // Quarts
+    if (unitLower === 'qt' || unitLower === 'quart' || unitLower === 'quarts') {
+      if (scaledValue < 0.5 - 0.01) {
+        return stepDownFromCups(cups)
+      }
+      if (isScaled && cups >= 16 - 0.05 && isCleanHalfStep(cups / 16)) {
+        return { value: cups / 16, unit: 'gallon' }
+      }
+      return { value: scaledValue, unit: null }
+    }
+
+    // Pints
+    if (unitLower === 'pt' || unitLower === 'pint' || unitLower === 'pints') {
+      if (scaledValue < 0.5 - 0.01) {
+        return stepDownFromCups(cups)
+      }
+      return { value: scaledValue, unit: null }
+    }
+
+    // Cups
+    if (unitLower === 'cup' || unitLower === 'cups' || unitLower === 'c') {
+      // Always step down genuinely tiny/unmeasurable cup amounts (e.g. 0.003 cups -> ⅛ tsp),
+      // and step down < ¼ cup whenever scaled (e.g. 0.5× of ¼ cup -> 2 tbsp).
+      if (cups < 0.12 || (isScaled && cups < 0.25 - 0.01)) {
+        return stepDownFromCups(cups)
+      }
+      if (isScaled && cups >= 16 - 0.05 && isCleanHalfStep(cups / 16)) {
+        return { value: cups / 16, unit: 'gallon' }
+      }
+      return { value: scaledValue, unit: null }
+    }
+
+    // Tablespoons
+    if (
+      unitLower === 'tbsp' ||
+      unitLower === 'tbs' ||
+      unitLower === 'tablespoon' ||
+      unitLower === 'tablespoons'
+    ) {
+      if (scaledValue < 0.46 || (isScaled && scaledValue < 1 - 0.04)) {
+        const tsp = scaledValue * 3
+        if (tsp < 0.08) return { value: 1, unit: 'pinch' }
+        return { value: tsp, unit: 'tsp' }
+      }
+      if (isScaled || scaledValue >= 16) {
+        if (cups >= 1 - 0.015) {
+          return { value: cups, unit: 'cup' }
+        }
+        if (cups >= 0.25 - 0.015 && isCleanStandardCup(cups)) {
+          return { value: cups, unit: 'cup' }
+        }
+      }
+      return { value: scaledValue, unit: null }
+    }
+
+    // Teaspoons
+    if (unitLower === 'tsp' || unitLower === 'teaspoon' || unitLower === 'teaspoons') {
+      if (scaledValue < 0.08) {
+        return { value: 1, unit: 'pinch' }
+      }
+      if (isScaled || scaledValue >= 12) {
+        if (cups >= 1 - 0.015) {
+          return { value: cups, unit: 'cup' }
+        }
+        if (cups >= 0.25 - 0.015 && isCleanStandardCup(cups)) {
+          return { value: cups, unit: 'cup' }
+        }
+        const tbsp = scaledValue / 3
+        if (scaledValue >= 3 - 0.06 && isCleanHalfStep(tbsp, 0.05)) {
+          return { value: tbsp, unit: 'tbsp' }
+        }
+        if (scaledValue >= 12) {
+          return { value: tbsp, unit: 'tbsp' }
+        }
+      }
+      return { value: scaledValue, unit: null }
+    }
+  }
+
+  // 3. Metric volume (mL <-> L)
+  if (unitLower === 'l' || unitLower === 'liter' || unitLower === 'liters') {
+    if (scaledValue < 0.5 - 0.01) {
+      return { value: scaledValue * 1000, unit: 'mL', isMetric: true }
+    }
+    return { value: scaledValue, unit: null }
+  }
+  if (unitLower === 'ml' || unitLower === 'milliliter' || unitLower === 'milliliters') {
+    if (isScaled && scaledValue >= 1000 - 1 && isCleanQuarterStep(scaledValue / 1000, 0.01)) {
+      return { value: scaledValue / 1000, unit: 'L', isMetric: true }
+    }
+    return { value: scaledValue, unit: null }
+  }
+
+  // 4. US mass (oz <-> lb) — never touch fluid oz on drinks
+  if (!treatOzAsFluid) {
+    if (unitLower === 'lb' || unitLower === 'lbs' || unitLower === 'pound' || unitLower === 'pounds') {
+      if (scaledValue < 0.25 - 0.01) {
+        return { value: scaledValue * 16, unit: 'oz' }
+      }
+      return { value: scaledValue, unit: null }
+    }
+    if (unitLower === 'oz' || unitLower === 'ounce' || unitLower === 'ounces') {
+      if (isScaled && scaledValue >= 16 - 0.05 && isCleanQuarterStep(scaledValue / 16, 0.015)) {
+        return { value: scaledValue / 16, unit: 'lb' }
+      }
+      return { value: scaledValue, unit: null }
+    }
+  }
+
+  // 5. Metric mass (kg -> g when small; always keep g as g)
+  if (unitLower === 'kg' || unitLower === 'kilogram' || unitLower === 'kilograms') {
+    if (scaledValue < 0.5 - 0.01) {
+      return { value: scaledValue * 1000, unit: 'g', isMetric: true }
+    }
+    return { value: scaledValue, unit: null }
+  }
+
+  return { value: scaledValue, unit: null }
+}
+
+function convertToCanonicalUnit(
+  scaledValue: number,
+  sourceUnitLower: string,
+  targetUnit: CanonicalUnit,
+): number | null {
+  if (targetUnit === 'pinch') return 1
+
+  // Volume conversions
+  const sourceCups =
+    sourceUnitLower === 'stick' || sourceUnitLower === 'sticks'
+      ? 0.5
+      : US_VOLUME_LADDER_CUPS[sourceUnitLower]
+  if (sourceCups != null) {
+    const cups = scaledValue * sourceCups
+    if (targetUnit === 'tsp') return cups * 48
+    if (targetUnit === 'tbsp') return cups * 16
+    if (targetUnit === 'cup') return cups
+    if (targetUnit === 'quart') return cups / 4
+    if (targetUnit === 'gallon') return cups / 16
+  }
+
+  // Metric volume
+  if (targetUnit === 'mL' && (sourceUnitLower === 'l' || sourceUnitLower === 'liter' || sourceUnitLower === 'liters')) {
+    return scaledValue * 1000
+  }
+  if (targetUnit === 'L' && (sourceUnitLower === 'ml' || sourceUnitLower === 'milliliter' || sourceUnitLower === 'milliliters')) {
+    return scaledValue / 1000
+  }
+
+  // US mass
+  if (targetUnit === 'oz' && (sourceUnitLower === 'lb' || sourceUnitLower === 'lbs' || sourceUnitLower === 'pound' || sourceUnitLower === 'pounds')) {
+    return scaledValue * 16
+  }
+  if (targetUnit === 'lb' && (sourceUnitLower === 'oz' || sourceUnitLower === 'ounce' || sourceUnitLower === 'ounces')) {
+    return scaledValue / 16
+  }
+
+  // Metric mass
+  if (targetUnit === 'g' && (sourceUnitLower === 'kg' || sourceUnitLower === 'kilogram' || sourceUnitLower === 'kilograms')) {
+    return scaledValue * 1000
+  }
+
+  return null
+}
+
+function formatSteppedNumeric(value: number, unit: CanonicalUnit): string {
+  if (unit === 'pinch') return '1'
+  if (unit === 'mL') {
+    return value < 10 ? String(Math.round(value * 2) / 2) : String(Math.round(value))
+  }
+  if (unit === 'g') {
+    return value < 10 ? String(Math.round(value * 10) / 10) : String(Math.round(value))
+  }
+  if (unit === 'L') {
+    return String(Number(value.toFixed(2)))
+  }
+  if (unit === 'oz') {
+    return value < 10 ? String(Number(value.toFixed(1))) : String(Math.round(value * 2) / 2)
+  }
+  return formatKitchenNumber(value)
+}
+
+function formatSteppedPair(value: number, unit: CanonicalUnit): string {
+  const numStr = formatSteppedNumeric(value, unit)
+  const unitStr = pluralizeUnit(unit, value)
+  return `${numStr} ${unitStr}`
+}
+
+/**
+ * Formats a scaled volume/default ingredient, automatically stepping units up or down
+ * within the same measurement family when scaling produces impractically small or tedious values
+ * (e.g. `0.003 cups` -> `⅛ tsp`, `0.5×` of `¼ cup` -> `2 tbsp`, `2×` of `2 tbsp` -> `¼ cup`).
+ */
+export function formatSmartVolumeAmount(
+  quantity: number,
+  quantityMax: number | null | undefined,
+  unit: string,
+  name: string,
+  multiplier: number,
+  options?: { treatOzAsFluid?: boolean },
+): { amountText: string; unitStepped: boolean } {
+  const trimmedUnit = unit.trim()
+  const unitLower = trimmedUnit.toLowerCase()
+  const isScaled = Math.abs(multiplier - 1) > 0.001
+  const treatOzAsFluid = Boolean(options?.treatOzAsFluid)
+
+  const minScaled = quantity * multiplier
+  const minStepped = resolveSteppedSingle(minScaled, unitLower, name, isScaled, treatOzAsFluid)
+
+  const hasRange = quantityMax != null && quantityMax > quantity
+  if (!hasRange) {
+    if (minStepped.unit) {
+      return {
+        amountText: formatSteppedPair(minStepped.value, minStepped.unit),
+        unitStepped: true,
+      }
+    }
+    const qtyText = formatScaledQuantity(quantity, null, multiplier)
+    const unitText = pluralizeUnit(trimmedUnit, minScaled)
+    return {
+      amountText: [qtyText, unitText].filter(Boolean).join(' '),
+      unitStepped: false,
+    }
+  }
+
+  const maxScaled = quantityMax * multiplier
+  const maxStepped = resolveSteppedSingle(maxScaled, unitLower, name, isScaled, treatOzAsFluid)
+
+  // Neither endpoint stepped -> preserve original unit formatting
+  if (!minStepped.unit && !maxStepped.unit) {
+    const qtyText = formatScaledQuantity(quantity, quantityMax, multiplier)
+    const unitText = pluralizeUnit(trimmedUnit, maxScaled)
+    return {
+      amountText: [qtyText, unitText].filter(Boolean).join(' '),
+      unitStepped: false,
+    }
+  }
+
+  // Both endpoints stepped to the exact same canonical unit
+  if (minStepped.unit && minStepped.unit === maxStepped.unit) {
+    if (minStepped.unit === 'pinch') {
+      return { amountText: '1 pinch', unitStepped: true }
+    }
+    const minStr = formatSteppedNumeric(minStepped.value, minStepped.unit)
+    const maxStr = formatSteppedNumeric(maxStepped.value, maxStepped.unit)
+    const unitStr = pluralizeUnit(minStepped.unit, maxStepped.value)
+    const rangeStr = minStr === maxStr ? minStr : `${minStr}–${maxStr}`
+    return { amountText: `${rangeStr} ${unitStr}`, unitStepped: true }
+  }
+
+  // Only min stepped down (e.g. ¼–½ cup at 0.5× -> min=2 tbsp, max=¼ cup):
+  // If max fits reasonably in min's stepped unit (e.g. 2–4 tbsp), keep the pair unified!
+  if (minStepped.unit && minStepped.unit !== 'pinch') {
+    const maxInMinUnit = convertToCanonicalUnit(maxScaled, unitLower, minStepped.unit)
+    const unifiedCeiling =
+      minStepped.unit === 'tbsp' || minStepped.unit === 'tsp' ? 12 : Infinity
+    if (maxInMinUnit != null && maxInMinUnit <= unifiedCeiling) {
+      const minStr = formatSteppedNumeric(minStepped.value, minStepped.unit)
+      const maxStr = formatSteppedNumeric(maxInMinUnit, minStepped.unit)
+      const unitStr = pluralizeUnit(minStepped.unit, maxInMinUnit)
+      const rangeStr = minStr === maxStr ? minStr : `${minStr}–${maxStr}`
+      return { amountText: `${rangeStr} ${unitStr}`, unitStepped: true }
+    }
+  }
+
+  // Otherwise format each side cleanly (rare wide-spanning range)
+  const leftText = minStepped.unit
+    ? formatSteppedPair(minStepped.value, minStepped.unit)
+    : `${formatScaledQuantity(quantity, null, multiplier)} ${pluralizeUnit(trimmedUnit, minScaled)}`
+  const rightText = maxStepped.unit
+    ? formatSteppedPair(maxStepped.value, maxStepped.unit)
+    : `${formatScaledQuantity(quantityMax, null, multiplier)} ${pluralizeUnit(trimmedUnit, maxScaled)}`
+
+  return {
+    amountText: leftText === rightText ? leftText : `${leftText}–${rightText}`,
+    unitStepped: true,
+  }
+}
+
 export interface FormatDisplayOptions {
   recipeType?: RecipeType
 }
@@ -381,6 +768,7 @@ export interface FormattedIngredient {
   noteText: string | null
   isWeightMode: boolean
   isEstimatedWeight: boolean
+  unitStepped?: boolean
 }
 
 /**
@@ -462,6 +850,25 @@ export function formatIngredientForDisplay(
   }
 
   // Volume / graceful passthrough
+  if (ingredient.unit && ingredient.quantity != null && ingredient.quantity > 0) {
+    const stepped = formatSmartVolumeAmount(
+      ingredient.quantity,
+      ingredient.quantityMax,
+      ingredient.unit,
+      ingredient.name,
+      multiplier,
+      { treatOzAsFluid },
+    )
+    return {
+      amountText: stepped.amountText,
+      nameText: ingredient.name,
+      noteText: ingredient.note,
+      isWeightMode: false,
+      isEstimatedWeight: false,
+      unitStepped: stepped.unitStepped,
+    }
+  }
+
   const qtyText = formatScaledQuantity(ingredient.quantity, ingredient.quantityMax, multiplier)
   const effectiveAmount =
     (ingredient.quantityMax ?? ingredient.quantity ?? 1) * multiplier

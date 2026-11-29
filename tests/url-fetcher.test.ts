@@ -66,4 +66,53 @@ describe('URL recipe extractor & SSRF guard', () => {
     expect(res.strategy).toBe('readability')
     expect(res.content).toContain('crushed tomatoes')
   })
+
+  it('extracts and deduplicates recipe images from JSON-LD, og:image, and article img while filtering blocked/logo URLs', () => {
+    const jsonLdHtml = `<!doctype html>
+    <html>
+      <head>
+        <meta property="og:image" content="https://cdn.example.com/cookies-16x9.jpg" />
+        <script type="application/ld+json">
+          {
+            "@context": "https://schema.org",
+            "@type": "Recipe",
+            "name": "Cookies",
+            "image": [
+              { "@type": "ImageObject", "url": "https://cdn.example.com/cookies-500x500.jpg", "width": 500 },
+              { "@type": "ImageObject", "url": "https://cdn.example.com/cookies-1200x900.jpg", "width": 1200 },
+              "https://cdn.example.com/cookies-process.jpg",
+              "http://127.0.0.1/secret.jpg",
+              "https://cdn.example.com/site-logo.png"
+            ],
+            "recipeIngredient": ["1 cup flour"],
+            "recipeInstructions": ["Bake."]
+          }
+        </script>
+      </head>
+      <body></body>
+    </html>`
+
+    const res = extractRecipeFromHtml(jsonLdHtml, 'https://example.com/cookies')
+    // Picks highest-res cookies crop (1200x900), deduplicates 500x500 and og:image 16x9 crop,
+    // keeps distinct process photo, skips localhost SSRF and logo
+    expect(res.imageUrls).toEqual([
+      'https://cdn.example.com/cookies-1200x900.jpg',
+      'https://cdn.example.com/cookies-process.jpg',
+    ])
+
+    const fallbackHtml = `<!doctype html>
+    <html>
+      <head><title>Soup</title></head>
+      <body>
+        <article>
+          <img src="/images/avatar-small.jpg" width="80" height="80" />
+          <img src="/images/soup-bowl.jpg" width="800" height="600" />
+          <p>Ingredients: tomatoes, onions, butter, broth. Simmer for 30 minutes and blend smooth.</p>
+        </article>
+      </body>
+    </html>`
+
+    const fallback = extractRecipeFromHtml(fallbackHtml, 'https://example.com/recipes/soup')
+    expect(fallback.imageUrls).toEqual(['https://example.com/images/soup-bowl.jpg'])
+  })
 })

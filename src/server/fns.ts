@@ -5,14 +5,17 @@ import {
   createComment,
   createRecipe,
   deleteComment,
+  deleteFeedback,
   deletePhoto,
   generateShareToken,
   getAppSettings,
   getHomeContextForAi,
   getRecipeById,
   getRecipeByShareToken,
+  getRecipeFamilyBundle,
   listAllTags,
   listDeletedRecipes,
+  listFeedback,
   listRecipeRevisions,
   listRecipes,
   permanentlyDeleteRecipe,
@@ -23,6 +26,7 @@ import {
   softDeleteRecipe,
   updateAppSettings,
   updateComment,
+  updateFeedbackStatus,
   updateRecipe,
   type RecipeSort,
 } from './recipes'
@@ -34,7 +38,7 @@ import {
   extractRecipeWithAi,
   suggestHighAltitudeWithAi,
 } from './ai'
-import { fetchRecipeUrlContent } from './url-fetcher'
+import type { ImportedRemoteImage } from './url-fetcher'
 import { RecipeInputSchema } from '@/lib/types'
 
 export const getHeaderIdentityFn = createServerFn({ method: 'GET' }).handler(async () => {
@@ -78,12 +82,37 @@ export const getRecipeFn = createServerFn({ method: 'GET' })
     return { recipe, settings }
   })
 
+export const getRecipeFamilyFn = createServerFn({ method: 'GET' })
+  .validator(
+    z.object({
+      id: z.string().min(1),
+      remixId: z.string().min(1).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const bundle = getRecipeFamilyBundle(data.id, data.remixId)
+    const settings = getAppSettings()
+    return { bundle, settings }
+  })
+
 export const getPublicShareRecipeFn = createServerFn({ method: 'GET' })
   .validator(z.object({ token: z.string().min(1) }))
   .handler(async ({ data }) => {
     const recipe = getRecipeByShareToken(data.token)
+    let fallbackHeroPhoto = null
+    if (recipe && recipe.parentRecipeId && recipe.photos.length === 0) {
+      const parent = getRecipeById(recipe.parentRecipeId)
+      if (parent) {
+        fallbackHeroPhoto =
+          (parent.heroPhotoId
+            ? parent.photos.find((p) => p.id === parent.heroPhotoId)
+            : undefined) ??
+          parent.photos[0] ??
+          null
+      }
+    }
     const settings = getAppSettings()
-    return { recipe, altitudeFt: settings.defaultAltitudeFt }
+    return { recipe, fallbackHeroPhoto, altitudeFt: settings.defaultAltitudeFt }
   })
 
 export const createRecipeFn = createServerFn({ method: 'POST' })
@@ -221,8 +250,27 @@ export const getSettingsPageDataFn = createServerFn({ method: 'GET' }).handler(a
     settings: getAppSettings(),
     backups: listBackups(),
     deletedCount: listDeletedRecipes().length,
+    feedback: listFeedback(),
   }
 })
+
+export const updateFeedbackStatusFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      id: z.string().min(1),
+      status: z.enum(['open', 'resolved']),
+    }),
+  )
+  .handler(async ({ data }) => {
+    return updateFeedbackStatus(data.id, data.status)
+  })
+
+export const deleteFeedbackFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    deleteFeedback(data.id)
+    return { ok: true }
+  })
 
 export const updateSettingsFn = createServerFn({ method: 'POST' })
   .validator(
@@ -270,14 +318,9 @@ export const ingestRecipeAiFn = createServerFn({ method: 'POST' })
     const settings = getAppSettings()
 
     if (data.mode === 'url') {
-      if (!data.url?.trim()) throw new Error('Please enter a recipe URL')
-      const urlContent = await fetchRecipeUrlContent(data.url)
-      const extracted = await extractRecipeWithAi({
-        urlContent,
-        existingTags,
-        altitudeFt: settings.defaultAltitudeFt,
-      })
-      return { extracted, sourceUrl: urlContent.url }
+      throw new Error(
+        'Extract from URL is coming soon. Please paste recipe text or upload a photo instead.',
+      )
     }
 
     if (data.mode === 'photo') {
@@ -289,7 +332,11 @@ export const ingestRecipeAiFn = createServerFn({ method: 'POST' })
         existingTags,
         altitudeFt: settings.defaultAltitudeFt,
       })
-      return { extracted, sourceUrl: null }
+      return {
+        extracted,
+        sourceUrl: null as string | null,
+        importedImages: [] as ImportedRemoteImage[],
+      }
     }
 
     if (!data.text?.trim()) {
@@ -300,7 +347,11 @@ export const ingestRecipeAiFn = createServerFn({ method: 'POST' })
       existingTags,
       altitudeFt: settings.defaultAltitudeFt,
     })
-    return { extracted, sourceUrl: null }
+    return {
+      extracted,
+      sourceUrl: null as string | null,
+      importedImages: [] as ImportedRemoteImage[],
+    }
   })
 
 export const estimateWeightsAiFn = createServerFn({ method: 'POST' })

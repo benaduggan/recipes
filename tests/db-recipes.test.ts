@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { closeDbForTests, getSqlite } from '@/server/db'
 import { SAMPLE_CORN_CASSEROLE, SAMPLE_RECIPES } from '@/server/db/seed'
+import { RecipeInputSchema } from '@/lib/types'
 import { extractHeaderIdentity, resolveAuthorName } from '@/server/identity'
 import {
   addPhotoRecord,
@@ -15,6 +16,7 @@ import {
   getHomeContextForAi,
   getRecipeById,
   getRecipeByShareToken,
+  getRecipeFamilyBundle,
   getScopedSharePhoto,
   listAllTags,
   listDeletedRecipes,
@@ -62,9 +64,14 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
     expect(created.ingredients).toHaveLength(SAMPLE_CORN_CASSEROLE.ingredients.length)
     expect(created.tags.map((t) => t.name)).toContain('holiday')
 
-    // FTS5 ingredient search
+    // FTS5 ingredient search & summary ingredients payload
     const jiffyMatches = listRecipes({ q: 'jiffy' })
     expect(jiffyMatches.map((r) => r.id)).toContain(created.id)
+    const createdSummary = jiffyMatches.find((r) => r.id === created.id)!
+    expect(createdSummary.ingredients).toHaveLength(SAMPLE_CORN_CASSEROLE.ingredients.length)
+    expect(createdSummary.ingredients.map((i) => i.name)).toEqual(
+      SAMPLE_CORN_CASSEROLE.ingredients.map((i) => i.name),
+    )
 
     const sourCreamMatches = listRecipes({ q: 'sour cream' })
     expect(sourCreamMatches.map((r) => r.id)).toContain(created.id)
@@ -189,10 +196,10 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
     expect(getRecipeById(rec.id)?.title).toBe('Trashable Soup')
     expect(listRecipes({ q: 'Trashable' }).map((r) => r.id)).toContain(rec.id)
 
-    // Home AI context
+    // Home AI context (lightweight count — Sue uses search_recipes/get_recipe tools)
     const homeCtx = getHomeContextForAi()
     expect(homeCtx.kind).toBe('home')
-    expect(homeCtx.recipes.length).toBeGreaterThan(0)
+    expect(homeCtx.totalRecipes).toBeGreaterThan(0)
 
     // Settings persistence (high-altitude mode defaults OFF)
     expect(getAppSettings().altitudeDefaultOn).toBe(false)
@@ -254,5 +261,105 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
     // Permanent delete
     await permanentlyDeleteRecipe(rec.id)
     expect(getRecipeById(rec.id, { includeDeleted: true })).toBeNull()
+  })
+
+  it('supports 1-level remixes hidden from main list, FTS rollup, shared comments, and hero fallback', () => {
+    // Validation requires remixLabel + remixNote when parentRecipeId is provided
+    const invalidRemix = RecipeInputSchema.safeParse({
+      ...SAMPLE_CORN_CASSEROLE,
+      parentRecipeId: 'some-parent',
+      remixLabel: 'Brown Butter',
+      remixNote: '',
+    })
+    expect(invalidRemix.success).toBe(false)
+
+    const root = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      title: 'Remixable Corn Casserole',
+      authorName: 'Mom',
+    })
+    const rootHero = addPhotoRecord({
+      recipeId: root.id,
+      filePath: '2026-11/root-hero.webp',
+      thumbPath: '2026-11/root-hero-thumb.webp',
+      uploadedBy: 'Mom',
+      setAsHero: true,
+    })
+
+    const remix1 = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      parentRecipeId: root.id,
+      remixLabel: "Ben's Brown Butter",
+      remixNote: 'Browning the butter and adding caramelized onions adds rich nutty depth.',
+      title: 'Remixable Corn Casserole',
+      authorName: 'Ben',
+      ingredients: [
+        ...SAMPLE_CORN_CASSEROLE.ingredients,
+        {
+          sortOrder: 6,
+          sectionHeader: null,
+          quantity: 1,
+          quantityMax: null,
+          unit: 'cup',
+          weightGrams: null,
+          weightIsEstimated: false,
+          name: 'caramelized shallots',
+          note: 'folded in',
+          badge: null,
+          altitudeNote: null,
+        },
+      ],
+    })
+    expect(remix1.parentRecipeId).toBe(root.id)
+
+    // Remixing a remix enforces 1-level hierarchy off root original
+    const remix2 = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      parentRecipeId: remix1.id,
+      remixLabel: 'Spicy Jalapeño',
+      remixNote: 'Adds diced pickled jalapeños for heat.',
+      title: 'Remixable Corn Casserole',
+      authorName: 'Sam',
+    })
+    expect(remix2.parentRecipeId).toBe(root.id)
+
+    // Remixes are hidden from main list, while root card displays remixCount = 2
+    const mainList = listRecipes({})
+    expect(mainList.some((r) => r.id === remix1.id)).toBe(false)
+    expect(mainList.some((r) => r.id === remix2.id)).toBe(false)
+    const rootCard = mainList.find((r) => r.id === root.id)
+    expect(rootCard?.remixCount).toBe(2)
+
+    // Searching a remix-only ingredient rolls up to the root card with matchedRemix
+    const searchHits = listRecipes({ q: 'caramelized shallots' })
+    const rolledUp = searchHits.find((r) => r.id === root.id)
+    expect(rolledUp).toBeDefined()
+    expect(rolledUp?.matchedRemix).toEqual({
+      id: remix1.id,
+      remixLabel: "Ben's Brown Butter",
+    })
+
+    // Shared family comments include both Original and Remix comments tagged with remixLabel
+    createComment({ recipeId: root.id, authorName: 'Mom', body: 'Classic holiday favorite!' })
+    createComment({ recipeId: remix1.id, authorName: 'Ben', body: 'Shallots were amazing.' })
+
+    const bundle = getRecipeFamilyBundle(root.id, remix1.id)
+    expect(bundle).not.toBeNull()
+    expect(bundle!.rootRecipe.id).toBe(root.id)
+    expect(bundle!.activeRecipe.id).toBe(remix1.id)
+    expect(bundle!.remixes).toHaveLength(2)
+    expect(bundle!.fallbackHeroPhoto?.id).toBe(rootHero.id)
+    expect(bundle!.sharedComments).toHaveLength(2)
+    const momComment = bundle!.sharedComments.find((c) => c.authorName === 'Mom')
+    const benComment = bundle!.sharedComments.find((c) => c.authorName === 'Ben')
+    expect(momComment?.recipeLabel).toBeNull()
+    expect(benComment?.recipeLabel).toBe("Ben's Brown Butter")
+
+    // Soft-deleting the root promotes oldest active remix so remixes aren't orphaned
+    softDeleteRecipe(root.id, 'Mom')
+    const promoted = getRecipeById(remix1.id)
+    const sibling = getRecipeById(remix2.id)
+    expect(promoted?.parentRecipeId).toBeNull()
+    expect(sibling?.parentRecipeId).toBe(remix1.id)
   })
 })

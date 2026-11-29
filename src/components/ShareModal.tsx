@@ -105,7 +105,7 @@ export function ShareModal({
           </div>
           Recipients can use batch scaling, weight/volume switching, high-altitude mode, and
           checklists on this single card. They cannot browse other recipes, view family comments,
-          edit anything, or use Ask Chef.
+          edit anything, or chat with Sue.
         </div>
 
         {error && (

@@ -11,7 +11,7 @@
 | `PUBLIC_BASE_URL` | No | *(empty)* | Public URL of your instance (e.g. `https://recipes.example.com`), sent as `HTTP-Referer` to OpenRouter. |
 | `DEFAULT_ALTITUDE_FT` | No | `5300` | Initial high-altitude reference elevation (feet) seeded into SQLite `app_settings` on first boot. Editable anytime in `/settings`. |
 | `OPENROUTER_API_KEY` | No | *(empty)* | OpenRouter API key. If unset, all non-AI features run normally and AI UI displays a setup hint. |
-| `AI_MODEL` | No | `openai/gpt-6-luna` | Model slug passed to OpenRouter for Ask Chef, recipe ingestion (text/URL/vision), weight estimation, and altitude suggestions. |
+| `AI_MODEL` | No | `openai/gpt-6-luna` | Model slug passed to OpenRouter for Sue (AI sous-chef), recipe ingestion (text/URL/vision), weight estimation, and altitude suggestions. |
 | `OPENROUTER_BASE_URL` | No | *(OpenRouter default)* | Optional OpenAI/OpenRouter-compatible base URL (for example, a self-hosted LiteLLM proxy). |
 
 ---

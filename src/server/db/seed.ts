@@ -1,6 +1,7 @@
 import type { RecipeInput } from '@/lib/types'
 
 export const SAMPLE_CORN_CASSEROLE: RecipeInput = {
+  recipeType: 'food',
   title: 'Corn Casserole',
   description:
     'Warm, custardy, golden-edged corn casserole that mixes up in one bowl. A classic holiday table favorite.',
@@ -119,6 +120,7 @@ export const SAMPLE_CORN_CASSEROLE: RecipeInput = {
 }
 
 export const SAMPLE_OVERNIGHT_FRENCH_TOAST: RecipeInput = {
+  recipeType: 'food',
   title: 'Overnight French Toast',
   description:
     'Caramelized brown-sugar-bottomed baked French toast prepped the night before for effortless weekend or holiday mornings. Note: cooking time does not include 8-hour chill time.',
@@ -315,6 +317,7 @@ export const SAMPLE_OVERNIGHT_FRENCH_TOAST: RecipeInput = {
 }
 
 export const SAMPLE_PAPRIKAS: RecipeInput = {
+  recipeType: 'food',
   title: 'Paprikas',
   description:
     'Rich, cozy Hungarian-style chicken paprikás simmered with gulyáskrém, sour cream, and sweet red bell peppers, served over egg noodles.',
@@ -504,6 +507,7 @@ export const SAMPLE_PAPRIKAS: RecipeInput = {
 }
 
 export const SAMPLE_LISAS_MAC_AND_CHEESE: RecipeInput = {
+  recipeType: 'food',
   title: "Lisa's Macaroni and Cheese",
   description:
     'Ultra-creamy baked macaroni and cheese made with cottage cheese, sour cream, and sharp cheddar, topped with paprika and dots of butter.',
@@ -682,9 +686,179 @@ export const SAMPLE_LISAS_MAC_AND_CHEESE: RecipeInput = {
   ],
 }
 
+export const SAMPLE_POMEGRANATE_WHISKEY_SOUR: RecipeInput = {
+  recipeType: 'drink',
+  title: 'Pomegranate Whiskey Sour',
+  description:
+    'A balanced, autumn-ready bourbon sour brightened with fresh pomegranate juice, lemon, triple sec, and a touch of pure maple syrup—with optional cinnamon spice and velvety foam.',
+  notes: [
+    'Whiskey swaps: Bourbon’s vanilla and caramel notes best soften pomegranate’s dry tannins. For a crisper, spicier rye sour, bump the syrup up to ½ fl oz. For lighter, fruit-forward Irish whiskey, stick strictly to 1 fl oz pomegranate juice so the spirit isn’t buried.',
+    'Cinnamon maple syrup option: For stronger spice than a shaken cinnamon stick, warm 1 fl oz pure maple syrup with 1 cinnamon stick (or a tiny pinch of Ceylon cinnamon) for 15–20 seconds, let cool slightly, and use ¼–½ fl oz in the drink. Avoid shaking ground cinnamon straight into cold citrus—it clumps and floats.',
+    'New York Sour twist: Shake a standard whiskey sour (2 fl oz whiskey, ¾ fl oz lemon, ½ fl oz triple sec, ¼ fl oz syrup), strain over ice, and slowly pour ½–¾ fl oz fresh pomegranate juice over the back of a spoon so it floats as a deep ruby layer on top.',
+    'Muddled Smash (skip the shaker): Muddle 2 tbsp fresh pomegranate arils with the triple sec and lemon juice directly in your glass, add whiskey, syrup, and ice, and stir.',
+  ].join('\n\n'),
+  servings: 1,
+  servingsUnit: 'cocktail',
+  prepTimeMin: 5,
+  cookTimeMin: null,
+  ovenTempF: null,
+  panSize: 'Rocks glass (large cube) or chilled coupe · cocktail shaker',
+  scalingNotes:
+    'No jigger? 1 fl oz = 2 tbsp (6 tsp). Scales easily for a group—pre-batch everything except ice and egg white, then shake individual rounds to order.',
+  altitudeEnabled: false,
+  altitudeTempF: null,
+  altitudeCookTimeNote: null,
+  altitudeNotes: null,
+  sourceUrl: null,
+  authorName: 'Family Kitchen',
+  tags: ['cocktail', 'drinks', 'whiskey', 'bourbon', 'fall', 'holiday'],
+  ingredients: [
+    {
+      sortOrder: 0,
+      sectionHeader: null,
+      quantity: 2,
+      quantityMax: null,
+      unit: 'fl oz',
+      weightGrams: 56,
+      weightIsEstimated: true,
+      name: 'bourbon whiskey',
+      note: '90–100 proof (e.g. Buffalo Trace, Bulleit, Wild Turkey 101); rye or Irish whiskey also work',
+      badge: null,
+      altitudeNote: null,
+    },
+    {
+      sortOrder: 1,
+      sectionHeader: null,
+      quantity: 1,
+      quantityMax: null,
+      unit: 'fl oz',
+      weightGrams: 31,
+      weightIsEstimated: true,
+      name: 'fresh pomegranate juice',
+      note: 'keep to 1 fl oz max if using Irish whiskey',
+      badge: null,
+      altitudeNote: null,
+    },
+    {
+      sortOrder: 2,
+      sectionHeader: null,
+      quantity: 0.75,
+      quantityMax: null,
+      unit: 'fl oz',
+      weightGrams: 23,
+      weightIsEstimated: true,
+      name: 'fresh lemon juice',
+      note: null,
+      badge: null,
+      altitudeNote: null,
+    },
+    {
+      sortOrder: 3,
+      sectionHeader: null,
+      quantity: 0.5,
+      quantityMax: null,
+      unit: 'fl oz',
+      weightGrams: 15,
+      weightIsEstimated: true,
+      name: 'triple sec',
+      note: null,
+      badge: null,
+      altitudeNote: null,
+    },
+    {
+      sortOrder: 4,
+      sectionHeader: null,
+      quantity: 0.25,
+      quantityMax: null,
+      unit: 'fl oz',
+      weightGrams: 9.8,
+      weightIsEstimated: true,
+      name: 'pure maple syrup',
+      note: 'or simple syrup; adjust up to ½ fl oz if pomegranate is very tart or using rye',
+      badge: null,
+      altitudeNote: null,
+    },
+    {
+      sortOrder: 5,
+      sectionHeader: 'Optional & Garnish',
+      quantity: 1,
+      quantityMax: null,
+      unit: null,
+      weightGrams: null,
+      weightIsEstimated: false,
+      name: 'egg white',
+      note: 'or 1 tbsp aquafaba, for a classic velvety foam',
+      badge: 'Optional',
+      altitudeNote: null,
+    },
+    {
+      sortOrder: 6,
+      sectionHeader: 'Optional & Garnish',
+      quantity: 1,
+      quantityMax: null,
+      unit: 'stick',
+      weightGrams: null,
+      weightIsEstimated: false,
+      name: 'cinnamon',
+      note: 'whole stick shaken with ice, or toasted/grated as garnish',
+      badge: 'Optional',
+      altitudeNote: null,
+    },
+    {
+      sortOrder: 7,
+      sectionHeader: 'Optional & Garnish',
+      quantity: null,
+      quantityMax: null,
+      unit: null,
+      weightGrams: null,
+      weightIsEstimated: false,
+      name: 'fresh pomegranate arils',
+      note: 'a few spooned on top for garnish',
+      badge: null,
+      altitudeNote: null,
+    },
+    {
+      sortOrder: 8,
+      sectionHeader: 'Optional & Garnish',
+      quantity: null,
+      quantityMax: null,
+      unit: null,
+      weightGrams: null,
+      weightIsEstimated: false,
+      name: 'orange peel',
+      note: 'expressed over the glass for garnish',
+      badge: null,
+      altitudeNote: null,
+    },
+  ],
+  steps: [
+    {
+      sortOrder: 0,
+      sectionHeader: null,
+      body: 'Dry shake (optional, if using egg white or aquafaba): Add all cocktail ingredients to a shaker without ice and shake hard for 10–15 seconds to build foam. Skip this step if omitting foam.',
+    },
+    {
+      sortOrder: 1,
+      sectionHeader: null,
+      body: 'Wet shake: Fill the shaker with ice (plus a whole cinnamon stick if adding spice) and shake vigorously for 12–15 seconds until well-chilled.',
+    },
+    {
+      sortOrder: 2,
+      sectionHeader: null,
+      body: 'Taste before pouring: Dip a straw or bar spoon into the shaker—fresh pomegranates vary in sweetness. If it leans too tart, add another splash of maple syrup right into the shaker and give it a quick 3-second shake.',
+    },
+    {
+      sortOrder: 3,
+      sectionHeader: null,
+      body: 'Strain and serve: Strain into a rocks glass over a large ice cube (or into a chilled coupe if serving up). Spoon a few fresh pomegranate arils on top, twist an orange peel over the glass to release the oils, and optionally garnish with the cinnamon stick or a light grating of fresh cinnamon.',
+    },
+  ],
+}
+
 export const SAMPLE_RECIPES: RecipeInput[] = [
   SAMPLE_CORN_CASSEROLE,
   SAMPLE_OVERNIGHT_FRENCH_TOAST,
   SAMPLE_PAPRIKAS,
   SAMPLE_LISAS_MAC_AND_CHEESE,
+  SAMPLE_POMEGRANATE_WHISKEY_SOUR,
 ]

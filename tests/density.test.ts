@@ -111,4 +111,52 @@ describe('3-tier weight conversion & pantry density table', () => {
     expect(canFmt.isWeightMode).toBe(false)
     expect(canFmt.amountText).toBe('2 (15 oz) cans')
   })
+
+  it('converts drink fluid ounces to mL, kitchen spoons (tbsp/tsp), and handles bare oz for drinks', () => {
+    const bourbon = {
+      quantity: 2,
+      quantityMax: null,
+      unit: 'fl oz',
+      weightGrams: 56,
+      weightIsEstimated: true,
+      name: 'bourbon whiskey',
+      note: null,
+    }
+    expect(formatIngredientForDisplay(bourbon, 1, 'ml', { recipeType: 'drink' }).amountText).toBe(
+      '59 mL',
+    )
+    expect(
+      formatIngredientForDisplay(bourbon, 1, 'spoons', { recipeType: 'drink' }).amountText,
+    ).toBe('4 tbsp')
+    // Scaling 8x upgrades 16 fl oz -> 2 cups cleanly
+    expect(
+      formatIngredientForDisplay(bourbon, 8, 'spoons', { recipeType: 'drink' }).amountText,
+    ).toBe('2 cups')
+
+    const maple = {
+      quantity: 0.25,
+      quantityMax: null,
+      unit: 'oz',
+      weightGrams: null,
+      weightIsEstimated: false,
+      name: 'pure maple syrup',
+      note: null,
+    }
+    // Under 1 tbsp renders as tsp (0.25 fl oz = 1.5 tsp)
+    expect(
+      formatIngredientForDisplay(maple, 1, 'spoons', { recipeType: 'drink' }).amountText,
+    ).toBe('1½ tsp')
+    expect(formatIngredientForDisplay(maple, 1, 'ml', { recipeType: 'drink' }).amountText).toBe(
+      '7.5 mL',
+    )
+    // Bare oz on a drink recipe uses fluid density (312 g/cup -> 9.75 g) rather than dry 7.1 g
+    const mapleGrams = formatIngredientForDisplay(maple, 1, 'grams', { recipeType: 'drink' })
+    expect(mapleGrams.amountText).toBe('~9.8 g')
+    expect(mapleGrams.isEstimatedWeight).toBe(true)
+
+    expect(lookupGramsPerCup('bourbon whiskey')).toBe(222)
+    expect(lookupGramsPerCup('fresh pomegranate juice')).toBe(248)
+    expect(lookupGramsPerCup('triple sec')).toBe(246)
+    expect(lookupGramsPerCup('simple syrup')).toBe(295)
+  })
 })

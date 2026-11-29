@@ -113,8 +113,10 @@ function ImportRecipePage() {
 
       const ex = res.extracted
       setDraft({
+        recipeType: ex.recipeType,
         title: ex.title,
         description: ex.description,
+        notes: ex.notes,
         servings: ex.servings,
         servingsUnit: ex.servingsUnit,
         prepTimeMin: ex.prepTimeMin,

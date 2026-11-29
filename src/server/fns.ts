@@ -53,6 +53,7 @@ export const listRecipesFn = createServerFn({ method: 'GET' })
       .object({
         q: z.string().optional(),
         tags: z.array(z.string()).optional(),
+        recipeType: z.enum(['food', 'drink']).optional(),
         sort: z.enum(['recent', 'cooked', 'alpha']).optional(),
       })
       .optional(),
@@ -61,9 +62,10 @@ export const listRecipesFn = createServerFn({ method: 'GET' })
     const recipes = listRecipes({
       q: data?.q,
       tags: data?.tags,
+      recipeType: data?.recipeType,
       sort: data?.sort as RecipeSort | undefined,
     })
-    const allTags = listAllTags()
+    const allTags = listAllTags(data?.recipeType)
     const settings = getAppSettings()
     return { recipes, allTags, settings }
   })

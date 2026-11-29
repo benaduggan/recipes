@@ -1,3 +1,4 @@
+import type { RecipeType } from './types'
 import { lookupGramsPerCup, resolveBaseWeightGrams } from './density'
 
 export interface ParsedIngredientLine {
@@ -109,6 +110,26 @@ const KNOWN_UNITS = new Set([
   'handfuls',
   'drop',
   'drops',
+  'jigger',
+  'jiggers',
+  'barspoon',
+  'barspoons',
+  'splash',
+  'splashes',
+  'rinse',
+  'rinses',
+  'twist',
+  'twists',
+  'wedge',
+  'wedges',
+  'wheel',
+  'wheels',
+  'peel',
+  'peels',
+  'cube',
+  'cubes',
+  'shot',
+  'shots',
 ])
 
 const UNIT_CANONICAL: Record<string, string> = {
@@ -162,6 +183,16 @@ const UNIT_CANONICAL: Record<string, string> = {
   packets: 'packet',
   handfuls: 'handful',
   drops: 'drop',
+  jiggers: 'jigger',
+  barspoons: 'barspoon',
+  splashes: 'splash',
+  rinses: 'rinse',
+  twists: 'twist',
+  wedges: 'wedge',
+  wheels: 'wheel',
+  peels: 'peel',
+  cubes: 'cube',
+  shots: 'shot',
 }
 
 function normalizeFractions(input: string): string {
@@ -206,8 +237,12 @@ function parseNumberToken(token: string): number | null {
 /**
  * Quick-add parser: splits e.g. "4 tbsp unsalted butter, melted"
  * into structured { quantity, quantityMax, unit, weightGrams, name, note }.
+ * When `options.recipeType === 'drink'`, bare `oz` is normalized to `fl oz`.
  */
-export function parseIngredientLine(rawLine: string): ParsedIngredientLine {
+export function parseIngredientLine(
+  rawLine: string,
+  options?: { recipeType?: RecipeType },
+): ParsedIngredientLine {
   let text = normalizeFractions(rawLine.trim().replace(/^[-•*]\s*/, ''))
 
   let quantity: number | null = null
@@ -273,16 +308,24 @@ export function parseIngredientLine(rawLine: string): ParsedIngredientLine {
     }
   }
 
+  // For drinks, bare "oz" refers to fluid ounces
+  if (options?.recipeType === 'drink' && unit === 'oz') {
+    unit = 'fl oz'
+  }
+
   // Auto-estimate weightGrams if we have density data for convenience
   let weightGrams: number | null = null
   let weightIsEstimated = false
-  const resolved = resolveBaseWeightGrams({
-    quantity,
-    quantityMax,
-    unit,
-    weightGrams: null,
-    name,
-  })
+  const resolved = resolveBaseWeightGrams(
+    {
+      quantity,
+      quantityMax,
+      unit,
+      weightGrams: null,
+      name,
+    },
+    { treatOzAsFluid: options?.recipeType === 'drink' },
+  )
   if (resolved) {
     // Only pre-fill weightGrams when exact mass unit or known pantry staple
     if (!resolved.isEstimated || lookupGramsPerCup(name) != null) {

@@ -13,8 +13,10 @@ export const recipes = sqliteTable(
   {
     id: text('id').primaryKey(),
     shareToken: text('share_token').unique(),
+    recipeType: text('recipe_type').notNull().default('food'),
     title: text('title').notNull(),
     description: text('description'),
+    notes: text('notes'),
     servings: real('servings').notNull().default(4),
     servingsUnit: text('servings_unit').notNull().default('servings'),
     prepTimeMin: integer('prep_time_min'),
@@ -41,6 +43,7 @@ export const recipes = sqliteTable(
   (t) => [
     index('idx_recipes_deleted_at').on(t.deletedAt),
     index('idx_recipes_share_token').on(t.shareToken),
+    index('idx_recipes_recipe_type').on(t.recipeType),
   ],
 )
 

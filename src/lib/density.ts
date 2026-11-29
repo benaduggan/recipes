@@ -1,5 +1,10 @@
-import type { Ingredient, MeasureMode } from './types'
-import { formatScaledQuantity, pluralizeCountIngredientName, pluralizeUnit } from './scaling'
+import type { Ingredient, MeasureMode, RecipeType } from './types'
+import {
+  formatKitchenNumber,
+  formatScaledQuantity,
+  pluralizeCountIngredientName,
+  pluralizeUnit,
+} from './scaling'
 
 /**
  * Grams per 1 US cup (236.588 mL) for ~85+ common pantry staples.
@@ -38,6 +43,9 @@ export const PANTRY_DENSITY_TABLE: DensityEntry[] = [
   { gramsPerCup: 200, keywords: ['granulated sugar', 'white sugar', 'cane sugar', 'caster sugar', 'sugar'] },
   { gramsPerCup: 340, keywords: ['honey'] },
   { gramsPerCup: 312, keywords: ['maple syrup'] },
+  { gramsPerCup: 312, keywords: ['rich simple syrup'] },
+  { gramsPerCup: 295, keywords: ['simple syrup'] },
+  { gramsPerCup: 300, keywords: ['grenadine', 'orgeat'] },
   { gramsPerCup: 340, keywords: ['molasses'] },
   { gramsPerCup: 312, keywords: ['corn syrup', 'golden syrup'] },
   { gramsPerCup: 336, keywords: ['agave'] },
@@ -95,7 +103,11 @@ export const PANTRY_DENSITY_TABLE: DensityEntry[] = [
   { gramsPerCup: 240, keywords: ['chicken broth', 'beef broth', 'vegetable broth', 'chicken stock', 'beef stock', 'broth', 'stock'] },
   { gramsPerCup: 255, keywords: ['soy sauce', 'tamari'] },
   { gramsPerCup: 240, keywords: ['apple cider vinegar', 'rice vinegar', 'balsamic vinegar', 'white vinegar', 'red wine vinegar', 'vinegar'] },
-  { gramsPerCup: 244, keywords: ['lemon juice', 'lime juice', 'orange juice'] },
+  { gramsPerCup: 244, keywords: ['lemon juice', 'lime juice', 'orange juice', 'grapefruit juice'] },
+  { gramsPerCup: 248, keywords: ['pomegranate juice', 'cranberry juice', 'pineapple juice', 'apple juice', 'apple cider'] },
+  { gramsPerCup: 222, keywords: ['bourbon', 'rye whiskey', 'irish whiskey', 'whiskey', 'whisky', 'scotch', 'vodka', 'gin', 'rum', 'tequila', 'mezcal', 'brandy', 'cognac'] },
+  { gramsPerCup: 246, keywords: ['triple sec', 'cointreau', 'grand marnier', 'curacao', 'curaçao', 'amaretto', 'kahlua', 'kahlúa', 'chartreuse', 'aperol', 'campari', 'vermouth', 'liqueur'] },
+  { gramsPerCup: 237, keywords: ['ginger beer', 'ginger ale', 'tonic water', 'club soda', 'soda water', 'seltzer', 'cola', 'coconut water', 'aquafaba'] },
   { gramsPerCup: 262, keywords: ['tomato paste'] },
   { gramsPerCup: 245, keywords: ['tomato sauce', 'crushed tomatoes', 'marinara', 'passata'] },
   { gramsPerCup: 250, keywords: ['salsa', 'enchilada sauce', 'bbq sauce', 'barbecue sauce'] },
@@ -134,6 +146,10 @@ const VOLUME_UNIT_TO_CUPS: Record<string, number> = {
   floz: 1 / 8,
   'fluid ounce': 1 / 8,
   'fluid ounces': 1 / 8,
+  jigger: 1.5 / 8,
+  jiggers: 1.5 / 8,
+  barspoon: 1 / 48,
+  barspoons: 1 / 48,
   pint: 2,
   pints: 2,
   pt: 2,
@@ -173,6 +189,57 @@ const MASS_UNIT_TO_GRAMS: Record<string, number> = {
 }
 
 const GRAMS_PER_OUNCE = 28.3495
+const ML_PER_CUP = 236.588
+
+export interface FormatDisplayOptions {
+  recipeType?: RecipeType
+}
+
+export interface VolumeResolution {
+  cups: number
+  cupsMax: number | null
+}
+
+/**
+ * Resolves a convertible volume measurement to US cups.
+ * When `treatOzAsFluid` is true (e.g. drink recipes), bare `oz` is treated as `fl oz`.
+ */
+export function resolveBaseVolumeCups(
+  ingredient: {
+    quantity: number | null
+    quantityMax?: number | null
+    unit: string | null
+    name: string
+  },
+  options?: { treatOzAsFluid?: boolean },
+): VolumeResolution | null {
+  if (ingredient.quantity == null || ingredient.quantity <= 0 || !ingredient.unit) {
+    return null
+  }
+  const unitLower = ingredient.unit.trim().toLowerCase()
+  if ((unitLower === 'stick' || unitLower === 'sticks') && !/butter|margarine/i.test(ingredient.name)) {
+    return null
+  }
+
+  let cupsPerUnit = VOLUME_UNIT_TO_CUPS[unitLower]
+  if (
+    cupsPerUnit == null &&
+    options?.treatOzAsFluid &&
+    (unitLower === 'oz' || unitLower === 'ounce' || unitLower === 'ounces')
+  ) {
+    cupsPerUnit = 1 / 8
+  }
+
+  if (cupsPerUnit == null) return null
+
+  return {
+    cups: ingredient.quantity * cupsPerUnit,
+    cupsMax:
+      ingredient.quantityMax != null && ingredient.quantityMax > ingredient.quantity
+        ? ingredient.quantityMax * cupsPerUnit
+        : null,
+  }
+}
 
 export function lookupGramsPerCup(ingredientName: string): number | null {
   const lower = ingredientName.toLowerCase().trim()
@@ -202,14 +269,17 @@ export interface WeightResolution {
  * 3. Built-in pantry density table for volume units (`cup`, `tbsp`, `tsp`, `ml`, `stick`, etc.).
  * 4. Returns `null` for count-based / non-convertible items (graceful passthrough).
  */
-export function resolveBaseWeightGrams(ingredient: {
-  quantity: number | null
-  quantityMax?: number | null
-  unit: string | null
-  weightGrams: number | null
-  weightIsEstimated?: boolean
-  name: string
-}): WeightResolution | null {
+export function resolveBaseWeightGrams(
+  ingredient: {
+    quantity: number | null
+    quantityMax?: number | null
+    unit: string | null
+    weightGrams: number | null
+    weightIsEstimated?: boolean
+    name: string
+  },
+  options?: { treatOzAsFluid?: boolean },
+): WeightResolution | null {
   // Tier 1: Explicit weightGrams on row
   if (ingredient.weightGrams != null && ingredient.weightGrams > 0) {
     let gramsMax: number | null = null
@@ -234,36 +304,31 @@ export function resolveBaseWeightGrams(ingredient: {
 
   const unitLower = ingredient.unit.trim().toLowerCase()
 
-  // Tier 2: Direct mass unit
-  const massFactor = MASS_UNIT_TO_GRAMS[unitLower]
-  if (massFactor != null) {
-    return {
-      grams: ingredient.quantity * massFactor,
-      gramsMax:
-        ingredient.quantityMax != null && ingredient.quantityMax > ingredient.quantity
-          ? ingredient.quantityMax * massFactor
-          : null,
-      isEstimated: false,
+  // For drink recipes, treat bare "oz" as fluid ounce via density lookup rather than dry weight oz
+  const isBareOz = unitLower === 'oz' || unitLower === 'ounce' || unitLower === 'ounces'
+  if (!(options?.treatOzAsFluid && isBareOz)) {
+    // Tier 2: Direct mass unit
+    const massFactor = MASS_UNIT_TO_GRAMS[unitLower]
+    if (massFactor != null) {
+      return {
+        grams: ingredient.quantity * massFactor,
+        gramsMax:
+          ingredient.quantityMax != null && ingredient.quantityMax > ingredient.quantity
+            ? ingredient.quantityMax * massFactor
+            : null,
+        isEstimated: false,
+      }
     }
   }
 
   // Tier 3: Built-in pantry density lookup for volume units
-  const cupsPerUnit = VOLUME_UNIT_TO_CUPS[unitLower]
-  if (cupsPerUnit != null) {
-    // "stick" only converts reliably for butter/margarine
-    if ((unitLower === 'stick' || unitLower === 'sticks') && !/butter|margarine/i.test(ingredient.name)) {
-      return null
-    }
+  const vol = resolveBaseVolumeCups(ingredient, options)
+  if (vol != null) {
     const gramsPerCup = lookupGramsPerCup(ingredient.name)
     if (gramsPerCup != null) {
-      const grams = ingredient.quantity * cupsPerUnit * gramsPerCup
-      const gramsMax =
-        ingredient.quantityMax != null && ingredient.quantityMax > ingredient.quantity
-          ? ingredient.quantityMax * cupsPerUnit * gramsPerCup
-          : null
       return {
-        grams,
-        gramsMax,
+        grams: vol.cups * gramsPerCup,
+        gramsMax: vol.cupsMax != null ? vol.cupsMax * gramsPerCup : null,
         isEstimated: true,
       }
     }
@@ -271,6 +336,27 @@ export function resolveBaseWeightGrams(ingredient: {
 
   // Tier 4: Graceful passthrough
   return null
+}
+
+function formatMillilitersValue(ml: number): string {
+  if (ml < 10) {
+    const rounded = Math.round(ml * 2) / 2
+    return `${rounded} mL`
+  }
+  return `${Math.round(ml)} mL`
+}
+
+function formatKitchenSpoonsValue(cups: number): string {
+  if (cups >= 1 - 0.01) {
+    const qty = formatKitchenNumber(cups)
+    return `${qty} ${pluralizeUnit('cup', cups)}`
+  }
+  const tbsp = cups * 16
+  if (tbsp >= 1 - 0.04) {
+    return `${formatKitchenNumber(tbsp)} tbsp`
+  }
+  const tsp = cups * 48
+  return `${formatKitchenNumber(tsp)} tsp`
 }
 
 function formatGramsValue(grams: number): string {
@@ -298,7 +384,8 @@ export interface FormattedIngredient {
 }
 
 /**
- * Formats an ingredient row according to multiplier and measureMode ('volume' | 'grams' | 'ounces').
+ * Formats an ingredient row according to multiplier and measureMode
+ * ('volume' | 'grams' | 'ounces' | 'ml' | 'spoons').
  */
 export function formatIngredientForDisplay(
   ingredient: Pick<
@@ -307,9 +394,43 @@ export function formatIngredientForDisplay(
   >,
   multiplier: number,
   measureMode: MeasureMode,
+  options?: FormatDisplayOptions,
 ): FormattedIngredient {
+  const treatOzAsFluid = options?.recipeType === 'drink'
+
+  if (measureMode === 'ml' || measureMode === 'spoons') {
+    const vol = resolveBaseVolumeCups(ingredient, { treatOzAsFluid })
+    if (vol) {
+      const scaledCups = vol.cups * multiplier
+      const scaledMax = vol.cupsMax != null ? vol.cupsMax * multiplier : null
+
+      let amountText: string
+      if (measureMode === 'ml') {
+        const minStr = formatMillilitersValue(scaledCups * ML_PER_CUP)
+        amountText =
+          scaledMax != null
+            ? `${minStr.replace(/ mL$/, '')}–${formatMillilitersValue(scaledMax * ML_PER_CUP)}`
+            : minStr
+      } else {
+        const minStr = formatKitchenSpoonsValue(scaledCups)
+        amountText =
+          scaledMax != null
+            ? `${minStr}–${formatKitchenSpoonsValue(scaledMax)}`
+            : minStr
+      }
+
+      return {
+        amountText,
+        nameText: ingredient.name,
+        noteText: ingredient.note,
+        isWeightMode: true,
+        isEstimatedWeight: false,
+      }
+    }
+  }
+
   if (measureMode === 'grams' || measureMode === 'ounces') {
-    const resolved = resolveBaseWeightGrams(ingredient)
+    const resolved = resolveBaseWeightGrams(ingredient, { treatOzAsFluid })
     if (resolved) {
       const scaledGrams = resolved.grams * multiplier
       const scaledMax = resolved.gramsMax != null ? resolved.gramsMax * multiplier : null

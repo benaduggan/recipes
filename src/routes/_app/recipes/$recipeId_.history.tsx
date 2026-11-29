@@ -22,8 +22,14 @@ export const Route = createFileRoute('/_app/recipes/$recipeId_/history')({
 
 function summarizeDiff(current: Recipe, snapshot: RecipeSnapshot): string[] {
   const changes: string[] = []
+  if ((snapshot.recipeType ?? 'food') !== current.recipeType) {
+    changes.push(`Type was ${snapshot.recipeType ?? 'food'}`)
+  }
   if (snapshot.title !== current.title) {
     changes.push(`Title was "${snapshot.title}"`)
+  }
+  if ((snapshot.notes ?? null) !== (current.notes ?? null)) {
+    changes.push('Notes & variations differed')
   }
   if (snapshot.servings !== current.servings) {
     changes.push(`Yield was ${snapshot.servings} ${snapshot.servingsUnit}`)

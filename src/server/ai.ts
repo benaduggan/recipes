@@ -44,13 +44,15 @@ export async function extractRecipeWithAi(input: {
 }): Promise<AiExtractedRecipe> {
   const model = getOpenRouterModel()
 
-  const systemPrompt = `You are an expert culinary editor extracting structured recipes for a warm Friends & Family Recipe Book.
+  const systemPrompt = `You are an expert culinary & bar editor extracting structured recipes for a warm Friends & Family Recipe Book.
 Rules:
-- Parse every ingredient into structured quantity (number or null), quantityMax (for ranges like 1-2), unit (normalized like "cup", "tbsp", "tsp", "oz", "can", "box", or null for count items like eggs), name (ingredient name only), and note (prep like "melted", "drained", "finely chopped").
-- Populate weightGrams (1x base weight in grams) for volume-based and weight-based ingredients using standard baking densities (e.g. 1 cup AP flour = 120g, 1 cup sugar = 200g, 1 cup butter = 227g, 1 cup sour cream = 230g). Leave weightGrams null for pure count items like eggs or canned goods where weight isn't helpful.
-- Keep instruction steps crisp, scannable, and faithful to the source.
+- Classify recipeType as "drink" for cocktails, mocktails, smoothies, punches, coffee/tea, or other beverages; otherwise "food".
+- Parse every ingredient into structured quantity (number or null), quantityMax (for ranges like 1-2), unit (normalized like "cup", "tbsp", "tsp", "fl oz", "oz", "can", "box", or null for count items like eggs), name (ingredient name only), and note (prep like "melted", "drained", "finely chopped").
+- For drink recipes, ALWAYS use "fl oz" (not bare "oz") for liquid ounce measurements, put glassware & bar tools (e.g. "Rocks glass · cocktail shaker") in panSize, set ovenTempF=null and altitudeEnabled=false, and put spirit swaps, riffs, or garnish variations into the notes field rather than numbered steps.
+- Populate weightGrams (1x base weight in grams) for volume-based and weight-based ingredients using standard densities (e.g. 1 cup AP flour = 120g, 1 cup sugar = 200g, 1 cup butter = 227g, 1 fl oz bourbon ≈ 28g, 1 fl oz juice ≈ 31g). Leave weightGrams null for pure count items like eggs, garnishes, or canned goods where weight isn't helpful.
+- Keep instruction steps crisp, scannable, and faithful to the source. Put optional variations, swaps, or serving tips in notes.
 - Suggest 3-6 concise lowercase hyphenated tags, strongly preferring matching tags from this existing library list when relevant: ${input.existingTags.length > 0 ? input.existingTags.join(', ') : '(none yet)'}.
-- If the recipe involves baking, leavening, custards, or high-altitude sensitivity, set altitudeEnabled=true and provide thoughtful adjustments for ${input.altitudeFt.toLocaleString()} ft elevation (altitudeTempF, altitudeCookTimeNote, altitudeNotes, and per-ingredient altitudeNote where relevant). Otherwise set altitudeEnabled=false.`
+- If a food recipe involves baking, leavening, custards, or high-altitude sensitivity, set altitudeEnabled=true and provide thoughtful adjustments for ${input.altitudeFt.toLocaleString()} ft elevation (altitudeTempF, altitudeCookTimeNote, altitudeNotes, and per-ingredient altitudeNote where relevant). Otherwise set altitudeEnabled=false.`
 
   const userParts: Array<
     | { type: 'text'; text: string }
@@ -210,12 +212,19 @@ export function buildKitchenAssistantSystemPrompt(context: LivePageContext): str
 Keep answers concise, warm, actionable, and tailored to someone actively cooking in their kitchen on a phone or tablet. Use clean bullet points when listing steps or substitutions. Avoid long preambles.`
 
   if (context.kind === 'recipe') {
+    const isDrink = context.recipeType === 'drink'
     const modeLabel =
       context.measureMode === 'grams'
         ? 'Weight (grams)'
         : context.measureMode === 'ounces'
           ? 'Weight (ounces)'
-          : 'Volume'
+          : context.measureMode === 'ml'
+            ? 'Metric Volume (mL)'
+            : context.measureMode === 'spoons'
+              ? 'Kitchen Spoons (tbsp/tsp)'
+              : isDrink
+                ? 'Fluid Ounces / Volume'
+                : 'Volume'
     const activeTemp =
       context.highAltitude && context.altitudeTempF
         ? `${context.altitudeTempF}°F (High Altitude; base ${context.ovenTempF ?? 'N/A'}°F)`
@@ -227,7 +236,7 @@ Keep answers concise, warm, actionable, and tailored to someone actively cooking
       .map((ing) => {
         const parts = [ing.display, ing.note ? `(${ing.note})` : ''].filter(Boolean).join(' ')
         const alt =
-          context.highAltitude && ing.altitudeNote
+          !isDrink && context.highAltitude && ing.altitudeNote
             ? ` [High Altitude: ${ing.altitudeNote}]`
             : ''
         return `- ${parts}${alt}`
@@ -246,25 +255,40 @@ Keep answers concise, warm, actionable, and tailored to someone actively cooking
             .join('\n')
         : '(No family notes yet)'
 
+    const metaLines = [
+      `- Type: ${isDrink ? 'Drink / Cocktail' : 'Food'}`,
+      `- Title: ${context.title}`,
+      `- Base Yield: ${context.baseServings} ${context.servingsUnit}`,
+      `- Active Batch Multiplier: ${formatMultiplier(context.multiplier)} (scaled yield: ${Number((context.baseServings * context.multiplier).toFixed(2))} ${context.servingsUnit})`,
+      `- Active Measurement Display: ${modeLabel}`,
+      ...(isDrink
+        ? [
+            `- Prep Time: ${context.prepTimeMin ?? '?'} min`,
+            `- Glassware / Equipment: ${context.panSize ?? 'Not specified'}`,
+          ]
+        : [
+            `- High Altitude Mode: ${context.highAltitude ? `ON (${context.altitudeFt.toLocaleString()} ft)` : `OFF (home elevation is ${context.altitudeFt.toLocaleString()} ft)`}`,
+            `- Oven Temp: ${activeTemp}`,
+            `- Prep / Cook Time: ${context.prepTimeMin ?? '?'} min prep / ${context.highAltitude && context.altitudeCookTimeNote ? context.altitudeCookTimeNote : context.cookTimeMin ? `${context.cookTimeMin} min` : '?'}`,
+            `- Pan / Cookware: ${context.panSize ?? 'Not specified'}`,
+          ]),
+      ...(context.scalingNotes ? [`- Scaling Notes: ${context.scalingNotes}`] : []),
+      ...(!isDrink && context.altitudeNotes
+        ? [`- High-Altitude Notes: ${context.altitudeNotes}`]
+        : []),
+    ].join('\n')
+
     return `${baseTone}
 
-CURRENT LIVE RECIPE CONTEXT (always respect the user's active scaling, units, and altitude settings):
-- Title: ${context.title}
-- Base Yield: ${context.baseServings} ${context.servingsUnit}
-- Active Batch Multiplier: ${formatMultiplier(context.multiplier)} (scaled yield: ${Number((context.baseServings * context.multiplier).toFixed(2))} ${context.servingsUnit})
-- Active Measurement Display: ${modeLabel}
-- High Altitude Mode: ${context.highAltitude ? `ON (${context.altitudeFt.toLocaleString()} ft)` : `OFF (home elevation is ${context.altitudeFt.toLocaleString()} ft)`}
-- Oven Temp: ${activeTemp}
-- Prep / Cook Time: ${context.prepTimeMin ?? '?'} min prep / ${context.highAltitude && context.altitudeCookTimeNote ? context.altitudeCookTimeNote : context.cookTimeMin ? `${context.cookTimeMin} min` : '?'}
-- Pan / Cookware: ${context.panSize ?? 'Not specified'}
-${context.scalingNotes ? `- Scaling Notes: ${context.scalingNotes}` : ''}
-${context.altitudeNotes ? `- High-Altitude Notes: ${context.altitudeNotes}` : ''}
+CURRENT LIVE RECIPE CONTEXT (always respect the user's active scaling, units, and settings):
+${metaLines}
 
 SCALED INGREDIENTS (as currently shown on screen):
 ${ingText}
 
 INSTRUCTIONS:
 ${stepsText}
+${context.notes ? `\nNOTES & VARIATIONS:\n${context.notes}` : ''}
 
 RECENT FAMILY COMMENTS & TWEAKS:
 ${commentsText}`
@@ -276,7 +300,7 @@ ${commentsText}`
       ? context.recipes
           .map(
             (r) =>
-              `- ${r.title} [tags: ${r.tags.join(', ') || 'none'}] — ingredients: ${r.keyIngredients.join(', ')}`,
+              `- [${r.recipeType === 'drink' ? 'Drink' : 'Food'}] ${r.title} [tags: ${r.tags.join(', ') || 'none'}] — ingredients: ${r.keyIngredients.join(', ')}`,
           )
           .join('\n')
       : '(The recipe book is currently empty.)'

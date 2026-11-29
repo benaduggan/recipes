@@ -153,6 +153,30 @@ const UNIT_PLURALS: Record<string, string> = {
   batch: 'batches',
   pan: 'pans',
   tray: 'trays',
+  cocktail: 'cocktails',
+  drink: 'drinks',
+  glass: 'glasses',
+  shot: 'shots',
+  mug: 'mugs',
+  pitcher: 'pitchers',
+  pour: 'pours',
+  jigger: 'jiggers',
+  barspoon: 'barspoons',
+  splash: 'splashes',
+  rinse: 'rinses',
+  twist: 'twists',
+  wedge: 'wedges',
+  wheel: 'wheels',
+  peel: 'peels',
+  cube: 'cubes',
+  cookie: 'cookies',
+  muffin: 'muffins',
+  cupcake: 'cupcakes',
+  brownie: 'brownies',
+  pancake: 'pancakes',
+  waffle: 'waffles',
+  bowl: 'bowls',
+  portion: 'portions',
 }
 
 const UNIT_SINGULARS: Record<string, string> = Object.fromEntries(
@@ -259,6 +283,19 @@ const IRREGULAR_NOUN_PLURALS: Record<string, string> = {
   sausage: 'sausages',
   'chicken breast': 'chicken breasts',
   'chicken thigh': 'chicken thighs',
+  'egg white': 'egg whites',
+  'egg yolk': 'egg yolks',
+  'cinnamon stick': 'cinnamon sticks',
+  'mint leaf': 'mint leaves',
+  'orange peel': 'orange peels',
+  'lemon peel': 'lemon peels',
+  'lime peel': 'lime peels',
+  'lemon twist': 'lemon twists',
+  'orange twist': 'orange twists',
+  'lime wedge': 'lime wedges',
+  'lemon wedge': 'lemon wedges',
+  'ice cube': 'ice cubes',
+  pomegranate: 'pomegranates',
 }
 
 const IRREGULAR_NOUN_SINGULARS: Record<string, string> = Object.fromEntries(
@@ -329,4 +366,27 @@ export function formatMultiplier(multiplier: number): string {
 export function formatServingsCount(baseServings: number, multiplier: number): string {
   const scaled = baseServings * multiplier
   return formatKitchenNumber(scaled) || String(Math.round(scaled))
+}
+
+export function formatYieldUnit(unit: string | null | undefined, scaledAmount: number): string {
+  if (!unit) return scaledAmount > 1.001 ? 'servings' : 'serving'
+  return pluralizeUnit(unit, scaledAmount)
+}
+
+/**
+ * Formats compact yield label for recipe cards (e.g. "Serves 8" for standard servings,
+ * "1 cocktail" / "24 cookies" for custom yield units).
+ */
+export function formatCompactYield(
+  servings: number,
+  servingsUnit: string | null | undefined,
+  multiplier = 1,
+): string {
+  const scaled = servings * multiplier
+  const count = formatServingsCount(servings, multiplier)
+  const unitLower = (servingsUnit ?? 'servings').trim().toLowerCase()
+  if (unitLower === 'serving' || unitLower === 'servings') {
+    return `Serves ${count}`
+  }
+  return `${count} ${formatYieldUnit(servingsUnit, scaled)}`
 }

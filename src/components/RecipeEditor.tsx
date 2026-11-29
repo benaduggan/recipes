@@ -2,19 +2,23 @@ import React, { useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowUp,
+  BookOpen,
   Camera,
   GripVertical,
   Loader2,
+  Martini,
   Mountain,
   Plus,
   Scale,
   Sparkles,
   Star,
   Trash2,
+  UtensilsCrossed,
   X,
 } from 'lucide-react'
-import type { Photo, Recipe, RecipeInput, Tag } from '@/lib/types'
+import type { Photo, Recipe, RecipeInput, RecipeType, Tag } from '@/lib/types'
 import { parseIngredientLine } from '@/lib/ingredient-parser'
+import { cn } from '@/lib/utils'
 import { useAppContext } from './AppContext'
 import {
   deletePhotoFn,
@@ -44,8 +48,10 @@ export interface StepDraftRow {
 }
 
 export interface RecipeEditorInitialData {
+  recipeType?: RecipeType
   title?: string
   description?: string | null
+  notes?: string | null
   servings?: number
   servingsUnit?: string
   prepTimeMin?: number | null
@@ -133,10 +139,18 @@ export function RecipeEditor({
   const { authorName, authManaged, ensureAuthorName, openAuthorPrompt } = useAppContext()
   const seed = initialData ?? existingRecipe
 
+  const [recipeType, setRecipeType] = useState<RecipeType>(seed?.recipeType ?? 'food')
+  const isDrink = recipeType === 'drink'
+
   const [title, setTitle] = useState(seed?.title ?? '')
   const [description, setDescription] = useState(seed?.description ?? '')
-  const [servings, setServings] = useState(String(seed?.servings ?? 4))
-  const [servingsUnit, setServingsUnit] = useState(seed?.servingsUnit ?? 'servings')
+  const [notes, setNotes] = useState(seed?.notes ?? '')
+  const [servings, setServings] = useState(
+    String(seed?.servings ?? (seed?.recipeType === 'drink' ? 1 : 4)),
+  )
+  const [servingsUnit, setServingsUnit] = useState(
+    seed?.servingsUnit ?? (seed?.recipeType === 'drink' ? 'cocktail' : 'servings'),
+  )
   const [prepTimeMin, setPrepTimeMin] = useState(
     seed?.prepTimeMin != null ? String(seed.prepTimeMin) : '',
   )
@@ -219,6 +233,23 @@ export function RecipeEditor({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const handleRecipeTypeChange = (next: RecipeType) => {
+    setRecipeType(next)
+    if (next === 'drink') {
+      if (servings === '4' && servingsUnit === 'servings') {
+        setServings('1')
+        setServingsUnit('cocktail')
+      }
+      setOvenTempF('')
+      setAltitudeEnabled(false)
+    } else {
+      if (servings === '1' && servingsUnit === 'cocktail') {
+        setServings('4')
+        setServingsUnit('servings')
+      }
+    }
+  }
+
   const handleQuickAddIngredients = () => {
     const lines = quickAddText
       .split('\n')
@@ -227,7 +258,7 @@ export function RecipeEditor({
     if (lines.length === 0) return
 
     const parsed: IngredientDraftRow[] = lines.map((line) => {
-      const p = parseIngredientLine(line)
+      const p = parseIngredientLine(line, { recipeType })
       return {
         localId: makeLocalId(),
         sectionHeader: '',
@@ -465,19 +496,21 @@ export function RecipeEditor({
       }))
 
     const payload: RecipeInput = {
+      recipeType,
       title: title.trim(),
       description: description.trim() || null,
-      servings: Math.max(0.5, Number(servings) || 4),
-      servingsUnit: servingsUnit.trim() || 'servings',
+      notes: notes.trim() || null,
+      servings: Math.max(0.5, Number(servings) || (isDrink ? 1 : 4)),
+      servingsUnit: servingsUnit.trim() || (isDrink ? 'cocktail' : 'servings'),
       prepTimeMin: prepTimeMin.trim() ? Math.round(Number(prepTimeMin)) : null,
       cookTimeMin: cookTimeMin.trim() ? Math.round(Number(cookTimeMin)) : null,
-      ovenTempF: ovenTempF.trim() ? Math.round(Number(ovenTempF)) : null,
+      ovenTempF: !isDrink && ovenTempF.trim() ? Math.round(Number(ovenTempF)) : null,
       panSize: panSize.trim() || null,
       scalingNotes: scalingNotes.trim() || null,
-      altitudeEnabled,
-      altitudeTempF: altitudeTempF.trim() ? Math.round(Number(altitudeTempF)) : null,
-      altitudeCookTimeNote: altitudeCookTimeNote.trim() || null,
-      altitudeNotes: altitudeNotes.trim() || null,
+      altitudeEnabled: isDrink ? false : altitudeEnabled,
+      altitudeTempF: !isDrink && altitudeTempF.trim() ? Math.round(Number(altitudeTempF)) : null,
+      altitudeCookTimeNote: !isDrink ? altitudeCookTimeNote.trim() || null : null,
+      altitudeNotes: !isDrink ? altitudeNotes.trim() || null : null,
       heroPhotoId,
       sourceUrl: sourceUrl.trim() || null,
       authorName: name,
@@ -521,9 +554,46 @@ export function RecipeEditor({
 
       {/* Basics Card */}
       <section className="recipe-paper rounded-3xl p-5 sm:p-7">
-        <h2 className="mb-4 font-display text-xl font-semibold text-espresso">
-          Recipe Basics
-        </h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-xl font-semibold text-espresso">
+            Recipe Basics
+          </h2>
+
+          {/* Food vs Drink Bifurcation */}
+          <div
+            className="inline-flex items-center gap-1 rounded-full border border-border-warm bg-cream/70 p-1"
+            role="group"
+            aria-label="Recipe category"
+          >
+            <button
+              type="button"
+              onClick={() => handleRecipeTypeChange('food')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
+                !isDrink
+                  ? 'bg-espresso text-paper shadow-xs'
+                  : 'text-espresso-soft hover:text-espresso',
+              )}
+            >
+              <UtensilsCrossed className="h-3.5 w-3.5" />
+              Food
+            </button>
+            <button
+              type="button"
+              onClick={() => handleRecipeTypeChange('drink')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition',
+                isDrink
+                  ? 'bg-rust text-paper shadow-xs'
+                  : 'text-espresso-soft hover:text-espresso',
+              )}
+            >
+              <Martini className="h-3.5 w-3.5" />
+              Drink
+            </button>
+          </div>
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
@@ -534,7 +604,9 @@ export function RecipeEditor({
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Classic Sweet Corn Casserole"
+              placeholder={
+                isDrink ? 'e.g. Pomegranate Whiskey Sour' : 'e.g. Classic Sweet Corn Casserole'
+              }
               className="w-full rounded-xl border border-border-warm bg-cream/50 px-4 py-3 font-display text-xl text-espresso focus:border-rust focus:bg-paper focus:outline-none"
             />
           </div>
@@ -547,7 +619,11 @@ export function RecipeEditor({
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="A warm 1–2 sentence intro or family memory about this dish..."
+              placeholder={
+                isDrink
+                  ? 'A quick 1–2 sentence tasting note or vibe for this drink...'
+                  : 'A warm 1–2 sentence intro or family memory about this dish...'
+              }
               className="w-full rounded-xl border border-border-warm bg-cream/50 px-3.5 py-2.5 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
             />
           </div>
@@ -574,13 +650,13 @@ export function RecipeEditor({
                 type="text"
                 value={servingsUnit}
                 onChange={(e) => setServingsUnit(e.target.value)}
-                placeholder="servings, cookies…"
+                placeholder={isDrink ? 'cocktail, drink, pitcher…' : 'servings, cookies…'}
                 className="w-full rounded-xl border border-border-warm bg-cream/50 px-3 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className={cn('grid gap-2.5', isDrink ? 'grid-cols-2' : 'grid-cols-3')}>
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
                 Prep (min)
@@ -590,48 +666,54 @@ export function RecipeEditor({
                 min="0"
                 value={prepTimeMin}
                 onChange={(e) => setPrepTimeMin(e.target.value)}
-                placeholder="15"
+                placeholder={isDrink ? '5' : '15'}
                 className="w-full rounded-xl border border-border-warm bg-cream/50 px-3 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
               />
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
-                Cook (min)
+                {isDrink ? 'Infuse / Steep (min)' : 'Cook (min)'}
               </label>
               <input
                 type="number"
                 min="0"
                 value={cookTimeMin}
                 onChange={(e) => setCookTimeMin(e.target.value)}
-                placeholder="45"
+                placeholder={isDrink ? '—' : '45'}
                 className="w-full rounded-xl border border-border-warm bg-cream/50 px-3 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
               />
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
-                Oven (°F)
-              </label>
-              <input
-                type="number"
-                min="100"
-                max="1000"
-                value={ovenTempF}
-                onChange={(e) => setOvenTempF(e.target.value)}
-                placeholder="350"
-                className="w-full rounded-xl border border-border-warm bg-cream/50 px-3 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
-              />
-            </div>
+            {!isDrink && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
+                  Oven (°F)
+                </label>
+                <input
+                  type="number"
+                  min="100"
+                  max="1000"
+                  value={ovenTempF}
+                  onChange={(e) => setOvenTempF(e.target.value)}
+                  placeholder="350"
+                  className="w-full rounded-xl border border-border-warm bg-cream/50 px-3 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
+                />
+              </div>
+            )}
           </div>
 
           <div>
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
-              Pan / Cookware Size
+              {isDrink ? 'Glassware & Tools' : 'Pan / Cookware Size'}
             </label>
             <input
               type="text"
               value={panSize}
               onChange={(e) => setPanSize(e.target.value)}
-              placeholder='e.g. 8×8" baking dish or 12" skillet'
+              placeholder={
+                isDrink
+                  ? 'e.g. Rocks glass (large cube) · cocktail shaker'
+                  : 'e.g. 8×8" baking dish or 12" skillet'
+              }
               className="w-full rounded-xl border border-border-warm bg-cream/50 px-3 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
             />
           </div>
@@ -651,13 +733,19 @@ export function RecipeEditor({
 
           <div className="sm:col-span-2">
             <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
-              Scaled Batch Pan &amp; Timing Hint (optional)
+              {isDrink
+                ? 'Batching & Pitcher Tip (optional)'
+                : 'Scaled Batch Pan & Timing Hint (optional)'}
             </label>
             <input
               type="text"
               value={scalingNotes}
               onChange={(e) => setScalingNotes(e.target.value)}
-              placeholder='e.g. 2× batch fits a 9×13" pan, bake ~55–65 min'
+              placeholder={
+                isDrink
+                  ? 'e.g. Pre-batch in a pitcher without ice; shake individual rounds to order'
+                  : 'e.g. 2× batch fits a 9×13" pan, bake ~55–65 min'
+              }
               className="w-full rounded-xl border border-border-warm bg-cream/50 px-3 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
             />
           </div>
@@ -866,7 +954,11 @@ export function RecipeEditor({
               rows={2}
               value={quickAddText}
               onChange={(e) => setQuickAddText(e.target.value)}
-              placeholder={'4 tbsp unsalted butter, melted\n1 1/2 cups all-purpose flour\n1 (15 oz) can creamed corn'}
+              placeholder={
+                isDrink
+                  ? '2 oz bourbon whiskey\n1 oz fresh pomegranate juice\n0.75 oz fresh lemon juice'
+                  : '4 tbsp unsalted butter, melted\n1 1/2 cups all-purpose flour\n1 (15 oz) can creamed corn'
+              }
               className="flex-1 rounded-xl border border-border-warm bg-paper px-3 py-2 text-sm text-espresso placeholder:text-espresso-muted/65 focus:border-rust focus:outline-none"
             />
             <button
@@ -934,7 +1026,7 @@ export function RecipeEditor({
                   />
                   <input
                     type="text"
-                    placeholder="Unit (cup, tbsp)"
+                    placeholder={isDrink ? 'Unit (fl oz, dash)' : 'Unit (cup, tbsp)'}
                     value={row.unit}
                     onChange={(e) =>
                       setIngredients((prev) =>
@@ -990,7 +1082,9 @@ export function RecipeEditor({
                   {/* Secondary optional fields row */}
                   <input
                     type="text"
-                    placeholder="Section header (optional)"
+                    placeholder={
+                      isDrink ? 'Section (e.g. Optional & Garnish)' : 'Section header (optional)'
+                    }
                     value={row.sectionHeader}
                     onChange={(e) =>
                       setIngredients((prev) =>
@@ -999,32 +1093,42 @@ export function RecipeEditor({
                         ),
                       )
                     }
-                    className="rounded-lg border border-border-warm/70 bg-paper/70 px-2.5 py-1 text-xs sm:col-span-4"
+                    className={cn(
+                      'rounded-lg border border-border-warm/70 bg-paper/70 px-2.5 py-1 text-xs',
+                      isDrink ? 'sm:col-span-6' : 'sm:col-span-4',
+                    )}
                   />
                   <input
                     type="text"
-                    placeholder="Badge (e.g. Vegetarian variant)"
+                    placeholder={
+                      isDrink ? 'Badge (e.g. Optional)' : 'Badge (e.g. Vegetarian variant)'
+                    }
                     value={row.badge}
                     onChange={(e) =>
                       setIngredients((prev) =>
                         prev.map((r, i) => (i === idx ? { ...r, badge: e.target.value } : r)),
                       )
                     }
-                    className="rounded-lg border border-border-warm/70 bg-paper/70 px-2.5 py-1 text-xs sm:col-span-4"
+                    className={cn(
+                      'rounded-lg border border-border-warm/70 bg-paper/70 px-2.5 py-1 text-xs',
+                      isDrink ? 'sm:col-span-6' : 'sm:col-span-4',
+                    )}
                   />
-                  <input
-                    type="text"
-                    placeholder="High-altitude delta note"
-                    value={row.altitudeNote}
-                    onChange={(e) =>
-                      setIngredients((prev) =>
-                        prev.map((r, i) =>
-                          i === idx ? { ...r, altitudeNote: e.target.value } : r,
-                        ),
-                      )
-                    }
-                    className="rounded-lg border border-alpine/30 bg-alpine-soft/40 px-2.5 py-1 text-xs sm:col-span-4"
-                  />
+                  {!isDrink && (
+                    <input
+                      type="text"
+                      placeholder="High-altitude delta note"
+                      value={row.altitudeNote}
+                      onChange={(e) =>
+                        setIngredients((prev) =>
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, altitudeNote: e.target.value } : r,
+                          ),
+                        )
+                      }
+                      className="rounded-lg border border-alpine/30 bg-alpine-soft/40 px-2.5 py-1 text-xs sm:col-span-4"
+                    />
+                  )}
                 </div>
 
                 <button
@@ -1152,7 +1256,36 @@ export function RecipeEditor({
         </button>
       </section>
 
-      {/* High Altitude Adjustments Card */}
+      {/* Notes & Variations Card */}
+      <section className="recipe-paper rounded-3xl p-5 sm:p-7">
+        <div className="mb-3 flex items-center gap-2">
+          <BookOpen className="h-5 w-5 text-rust" />
+          <div>
+            <h2 className="font-display text-xl font-semibold text-espresso">
+              Notes &amp; Variations
+            </h2>
+            <p className="text-xs text-espresso-muted">
+              {isDrink
+                ? 'Optional spirit swaps, riffs, garnish twists, or tasting tips (separate from checkable steps). Separate paragraphs with a blank line.'
+                : 'Optional variations, substitutions, storage tips, or make-ahead notes (separate from checkable steps). Separate paragraphs with a blank line.'}
+            </p>
+          </div>
+        </div>
+        <textarea
+          rows={4}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder={
+            isDrink
+              ? 'e.g. Rye swap: bump maple syrup to ½ fl oz.\n\nNew York Sour twist: float pomegranate juice on top…'
+              : 'e.g. Make-ahead tip: assemble the night before and bring to room temp 30 min before baking…'
+          }
+          className="w-full rounded-xl border border-border-warm bg-cream/50 px-3.5 py-2.5 text-sm leading-relaxed text-espresso focus:border-rust focus:bg-paper focus:outline-none"
+        />
+      </section>
+
+      {/* High Altitude Adjustments Card (food recipes only) */}
+      {!isDrink && (
       <section className="recipe-paper rounded-3xl border-alpine/25 p-5 sm:p-7">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -1235,6 +1368,7 @@ export function RecipeEditor({
           </div>
         </div>
       </section>
+      )}
 
       {/* Sticky Save Footer */}
       <div className="recipe-paper sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3.5">

@@ -53,13 +53,15 @@ function RecipeDetailPage() {
     setLivePageContext({
       kind: 'recipe',
       recipeId: recipe.id,
+      recipeType: recipe.recipeType,
       title: recipe.title,
       description: recipe.description,
+      notes: recipe.notes,
       baseServings: recipe.servings,
       servingsUnit: recipe.servingsUnit,
       multiplier: cookingState.multiplier,
       measureMode: cookingState.measureMode,
-      highAltitude: cookingState.highAltitude,
+      highAltitude: recipe.recipeType === 'drink' ? false : cookingState.highAltitude,
       altitudeFt: settings.defaultAltitudeFt,
       ovenTempF: recipe.ovenTempF,
       altitudeTempF: recipe.altitudeTempF,
@@ -74,6 +76,7 @@ function RecipeDetailPage() {
           ing,
           cookingState.multiplier,
           cookingState.measureMode,
+          { recipeType: recipe.recipeType },
         )
         return {
           display: [fmt.amountText, fmt.nameText].filter(Boolean).join(' '),

@@ -1,6 +1,6 @@
 import type { MeasureMode, Recipe } from './types'
 import { formatIngredientForDisplay } from './density'
-import { formatMultiplier, formatServingsCount } from './scaling'
+import { formatMultiplier, formatServingsCount, formatYieldUnit } from './scaling'
 
 export interface PlainTextOptions {
   multiplier: number
@@ -31,39 +31,50 @@ export function formatRecipePlainText(
     | 'altitudeNotes'
     | 'ingredients'
     | 'steps'
-  >,
+  > & {
+    recipeType?: Recipe['recipeType']
+    notes?: Recipe['notes']
+  },
   opts: PlainTextOptions,
 ): string {
+  const isDrink = recipe.recipeType === 'drink'
   const lines: string[] = []
   lines.push(recipe.title)
   lines.push('='.repeat(Math.min(recipe.title.length, 48)))
 
   const meta: string[] = []
   const scaledServings = formatServingsCount(recipe.servings, opts.multiplier)
+  const scaledUnit = formatYieldUnit(recipe.servingsUnit, recipe.servings * opts.multiplier)
   const batchSuffix =
     Math.abs(opts.multiplier - 1) > 0.01 ? ` (${formatMultiplier(opts.multiplier)} batch)` : ''
-  meta.push(`Yield: ${scaledServings} ${recipe.servingsUnit}${batchSuffix}`)
+  meta.push(`Yield: ${scaledServings} ${scaledUnit}${batchSuffix}`)
 
-  const activeTemp =
-    opts.highAltitude && recipe.altitudeTempF ? recipe.altitudeTempF : recipe.ovenTempF
-  if (activeTemp) {
-    meta.push(
-      opts.highAltitude && recipe.altitudeTempF
-        ? `Oven: ${activeTemp}°F (High Altitude)`
-        : `Oven: ${activeTemp}°F`,
-    )
+  if (!isDrink) {
+    const activeTemp =
+      opts.highAltitude && recipe.altitudeTempF ? recipe.altitudeTempF : recipe.ovenTempF
+    if (activeTemp) {
+      meta.push(
+        opts.highAltitude && recipe.altitudeTempF
+          ? `Oven: ${activeTemp}°F (High Altitude)`
+          : `Oven: ${activeTemp}°F`,
+      )
+    }
   }
 
   if (recipe.prepTimeMin) meta.push(`Prep: ${recipe.prepTimeMin} min`)
-  if (opts.highAltitude && recipe.altitudeCookTimeNote) {
+  if (!isDrink && opts.highAltitude && recipe.altitudeCookTimeNote) {
     meta.push(`Bake/Cook: ${recipe.altitudeCookTimeNote}`)
   } else if (recipe.cookTimeMin) {
-    meta.push(`Cook: ${recipe.cookTimeMin} min`)
+    meta.push(`${isDrink ? 'Infuse/Cook' : 'Cook'}: ${recipe.cookTimeMin} min`)
   }
-  if (recipe.panSize) meta.push(`Pan: ${recipe.panSize}`)
-  if (opts.highAltitude) meta.push(`Mode: High Altitude (${opts.altitudeFt.toLocaleString()} ft)`)
+  if (recipe.panSize) meta.push(`${isDrink ? 'Glassware' : 'Pan'}: ${recipe.panSize}`)
+  if (!isDrink && opts.highAltitude) {
+    meta.push(`Mode: High Altitude (${opts.altitudeFt.toLocaleString()} ft)`)
+  }
   if (opts.measureMode === 'grams') meta.push('Units: Weight (g)')
   if (opts.measureMode === 'ounces') meta.push('Units: Weight (oz)')
+  if (opts.measureMode === 'ml') meta.push('Units: Metric (mL)')
+  if (opts.measureMode === 'spoons') meta.push('Units: Spoons (tbsp/tsp)')
 
   lines.push(meta.join(' · '))
 
@@ -79,11 +90,15 @@ export function formatRecipePlainText(
       lines.push(`\n[${ing.sectionHeader}]`)
       lastSection = ing.sectionHeader
     }
-    const fmt = formatIngredientForDisplay(ing, opts.multiplier, opts.measureMode)
+    const fmt = formatIngredientForDisplay(ing, opts.multiplier, opts.measureMode, {
+      recipeType: recipe.recipeType,
+    })
     const parts = [fmt.amountText, fmt.nameText].filter(Boolean).join(' ')
     const notePart = fmt.noteText ? `, ${fmt.noteText}` : ''
     const altPart =
-      opts.highAltitude && ing.altitudeNote ? `  [High Altitude: ${ing.altitudeNote}]` : ''
+      !isDrink && opts.highAltitude && ing.altitudeNote
+        ? `  [High Altitude: ${ing.altitudeNote}]`
+        : ''
     lines.push(`- ${parts}${notePart}${altPart}`)
   }
 
@@ -100,7 +115,13 @@ export function formatRecipePlainText(
     stepNum += 1
   }
 
-  if (opts.highAltitude && recipe.altitudeNotes) {
+  if (recipe.notes) {
+    lines.push('')
+    lines.push('NOTES & VARIATIONS')
+    lines.push(recipe.notes)
+  }
+
+  if (!isDrink && opts.highAltitude && recipe.altitudeNotes) {
     lines.push('')
     lines.push(`HIGH ALTITUDE NOTES (${opts.altitudeFt.toLocaleString()} ft)`)
     lines.push(recipe.altitudeNotes)

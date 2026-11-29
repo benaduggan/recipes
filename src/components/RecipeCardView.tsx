@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
+  BookOpen,
   Check,
   Clock,
   Copy,
   Flame,
+  Martini,
   Minus,
   Mountain,
   Plus,
@@ -21,12 +23,14 @@ import {
   computeMultiplierFromServings,
   formatMultiplier,
   formatServingsCount,
+  formatYieldUnit,
 } from '@/lib/scaling'
 import { formatMinutes, formatTotalTime, cn } from '@/lib/utils'
 import { formatRecipePlainText } from '@/lib/plain-text'
 import { Lightbox, type LightboxPhoto } from './Lightbox'
 
-const SCALE_PRESETS = [0.5, 1, 1.5, 2, 3]
+const FOOD_SCALE_PRESETS = [0.5, 1, 1.5, 2, 3]
+const DRINK_SCALE_PRESETS = [1, 2, 4, 6]
 
 export interface CookingState {
   multiplier: number
@@ -60,14 +64,23 @@ export function RecipeCardView({
   onPromoteToHero,
   headerActions,
 }: RecipeCardViewProps) {
+  const isDrink = recipe.recipeType === 'drink'
+  const scalePresets = isDrink ? DRINK_SCALE_PRESETS : FOOD_SCALE_PRESETS
+
   const [multiplier, setMultiplier] = useState(1)
   const [customMultText, setCustomMultText] = useState('1')
   const [measureMode, setMeasureMode] = useState<MeasureMode>('volume')
-  const [highAltitude, setHighAltitude] = useState(defaultHighAltitudeOn)
+  const [highAltitude, setHighAltitude] = useState(isDrink ? false : defaultHighAltitudeOn)
   const [checkedIngredients, setCheckedIngredients] = useState<Set<string>>(new Set())
   const [checkedSteps, setCheckedSteps] = useState<Set<string>>(new Set())
   const [copied, setCopied] = useState(false)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
+
+  // Reset mode when switching recipes or between food/drink
+  useEffect(() => {
+    setMeasureMode('volume')
+    if (isDrink) setHighAltitude(false)
+  }, [recipe.id, isDrink])
 
   const storageKey = `checklist:${isPublicShare ? 'share' : 'app'}:${recipe.id}`
 
@@ -132,13 +145,15 @@ export function RecipeCardView({
     [recipe.photos, recipe.heroPhotoId, heroPhoto, isPublicShare, shareToken],
   )
 
-  const hasAltitudeData = Boolean(
-    recipe.altitudeEnabled ||
-      recipe.altitudeTempF ||
-      recipe.altitudeCookTimeNote ||
-      recipe.altitudeNotes ||
-      recipe.ingredients.some((i) => i.altitudeNote),
-  )
+  const hasAltitudeData =
+    !isDrink &&
+    Boolean(
+      recipe.altitudeEnabled ||
+        recipe.altitudeTempF ||
+        recipe.altitudeCookTimeNote ||
+        recipe.altitudeNotes ||
+        recipe.ingredients.some((i) => i.altitudeNote),
+    )
 
   const applyMultiplier = (next: number) => {
     const clamped = Math.min(50, Math.max(0.1, next))
@@ -197,20 +212,36 @@ export function RecipeCardView({
   }
 
   const activeOvenTemp =
-    highAltitude && recipe.altitudeTempF ? recipe.altitudeTempF : recipe.ovenTempF
+    !isDrink && highAltitude && recipe.altitudeTempF ? recipe.altitudeTempF : recipe.ovenTempF
+  const showOvenTemp = !isDrink && Boolean(activeOvenTemp || recipe.altitudeTempF)
   const totalTime = formatTotalTime(recipe.prepTimeMin, recipe.cookTimeMin)
+  const scaledYieldUnit = formatYieldUnit(recipe.servingsUnit, scaledServingsNumber)
 
   const formattedIngredients = useMemo(
     () =>
       recipe.ingredients.map((ing) => ({
         ing,
-        fmt: formatIngredientForDisplay(ing, multiplier, measureMode),
+        fmt: formatIngredientForDisplay(ing, multiplier, measureMode, {
+          recipeType: recipe.recipeType,
+        }),
       })),
-    [recipe.ingredients, multiplier, measureMode],
+    [recipe.ingredients, recipe.recipeType, multiplier, measureMode],
   )
 
   const hasEstimatedWeights =
-    measureMode !== 'volume' && formattedIngredients.some((item) => item.fmt.isEstimatedWeight)
+    (measureMode === 'grams' || measureMode === 'ounces') &&
+    formattedIngredients.some((item) => item.fmt.isEstimatedWeight)
+
+  const noteParagraphs = useMemo(
+    () =>
+      recipe.notes
+        ? recipe.notes
+            .split(/\n{2,}/)
+            .map((p) => p.trim())
+            .filter(Boolean)
+        : [],
+    [recipe.notes],
+  )
 
   return (
     <article className="recipe-paper overflow-hidden rounded-3xl">
@@ -245,8 +276,14 @@ export function RecipeCardView({
       <div className="border-b border-border-warm px-5 py-6 sm:px-8 sm:py-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
-            {recipe.tags.length > 0 && (
-              <div className="mb-3 flex flex-wrap gap-1.5">
+            {(isDrink || recipe.tags.length > 0) && (
+              <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                {isDrink && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-rust/30 bg-rust-soft px-2.5 py-0.5 text-xs font-semibold text-rust">
+                    <Martini className="h-3 w-3" />
+                    Drink
+                  </span>
+                )}
                 {recipe.tags.map((tag) =>
                   isPublicShare ? (
                     <span
@@ -259,7 +296,7 @@ export function RecipeCardView({
                     <Link
                       key={tag.id}
                       to="/"
-                      search={{ tag: tag.name }}
+                      search={{ tag: tag.name, type: isDrink ? 'drink' : undefined }}
                       className="rounded-full border border-border-warm bg-cream px-2.5 py-0.5 text-xs font-medium text-espresso-soft transition hover:border-rust/40 hover:bg-butter-soft hover:text-espresso"
                     >
                       #{tag.name}
@@ -309,50 +346,61 @@ export function RecipeCardView({
         </div>
 
         {/* Metadata Strip */}
-        <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div
+          className={cn(
+            'mt-6 grid grid-cols-2 gap-2.5',
+            showOvenTemp ? 'sm:grid-cols-4' : 'sm:grid-cols-3',
+          )}
+        >
           <div className="rounded-2xl border border-border-warm bg-cream/70 px-3.5 py-3">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
-              <Users className="h-3.5 w-3.5 text-rust" />
+              {isDrink ? (
+                <Martini className="h-3.5 w-3.5 text-rust" />
+              ) : (
+                <Users className="h-3.5 w-3.5 text-rust" />
+              )}
               Yield
             </div>
             <div className="mt-1 font-display text-lg font-semibold text-espresso">
               {formatServingsCount(recipe.servings, multiplier)}{' '}
               <span className="font-sans text-sm font-normal text-espresso-soft">
-                {recipe.servingsUnit}
+                {scaledYieldUnit}
               </span>
             </div>
           </div>
 
-          <div
-            className={cn(
-              'rounded-2xl border px-3.5 py-3 transition',
-              highAltitude && recipe.altitudeTempF
-                ? 'border-alpine/40 bg-alpine-soft'
-                : 'border-border-warm bg-cream/70',
-            )}
-          >
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
-              <Flame className="h-3.5 w-3.5 text-rust" />
-              Oven Temp
-            </div>
-            <div className="mt-1 flex items-center gap-1.5 font-display text-lg font-semibold text-espresso">
-              <span>{activeOvenTemp ? `${activeOvenTemp}°F` : '—'}</span>
-              {highAltitude && recipe.altitudeTempF && (
-                <span
-                  title="Altitude adjustment"
-                  aria-label="Altitude adjustment"
-                  className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-alpine text-paper"
-                >
-                  <Mountain className="h-3 w-3" />
-                </span>
+          {showOvenTemp && (
+            <div
+              className={cn(
+                'rounded-2xl border px-3.5 py-3 transition',
+                highAltitude && recipe.altitudeTempF
+                  ? 'border-alpine/40 bg-alpine-soft'
+                  : 'border-border-warm bg-cream/70',
               )}
+            >
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
+                <Flame className="h-3.5 w-3.5 text-rust" />
+                Oven Temp
+              </div>
+              <div className="mt-1 flex items-center gap-1.5 font-display text-lg font-semibold text-espresso">
+                <span>{activeOvenTemp ? `${activeOvenTemp}°F` : '—'}</span>
+                {highAltitude && recipe.altitudeTempF && (
+                  <span
+                    title="Altitude adjustment"
+                    aria-label="Altitude adjustment"
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-alpine text-paper"
+                  >
+                    <Mountain className="h-3 w-3" />
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
+          )}
 
           <div
             className={cn(
               'rounded-2xl border px-3.5 py-3 transition',
-              highAltitude && recipe.altitudeCookTimeNote
+              !isDrink && highAltitude && recipe.altitudeCookTimeNote
                 ? 'border-alpine/40 bg-alpine-soft'
                 : 'border-border-warm bg-cream/70',
             )}
@@ -362,21 +410,19 @@ export function RecipeCardView({
               Time
             </div>
             <div className="mt-1 text-sm font-semibold text-espresso">
-              {highAltitude && recipe.altitudeCookTimeNote ? (
+              {!isDrink && highAltitude && recipe.altitudeCookTimeNote ? (
                 <span>{recipe.altitudeCookTimeNote}</span>
               ) : totalTime ? (
                 <div>
                   <span className="font-display text-lg">{totalTime}</span>
-                  {(recipe.prepTimeMin || recipe.cookTimeMin) && (
+                  {recipe.prepTimeMin && recipe.cookTimeMin ? (
                     <div className="text-[11px] font-normal text-espresso-muted">
                       {[
-                        recipe.prepTimeMin ? `Prep ${formatMinutes(recipe.prepTimeMin)}` : null,
-                        recipe.cookTimeMin ? `Cook ${formatMinutes(recipe.cookTimeMin)}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+                        `Prep ${formatMinutes(recipe.prepTimeMin)}`,
+                        `${isDrink ? 'Infuse' : 'Cook'} ${formatMinutes(recipe.cookTimeMin)}`,
+                      ].join(' · ')}
                     </div>
-                  )}
+                  ) : null}
                 </div>
               ) : (
                 <span className="font-display text-lg">—</span>
@@ -384,10 +430,14 @@ export function RecipeCardView({
             </div>
           </div>
 
-          <div className="rounded-2xl border border-border-warm bg-cream/70 px-3.5 py-3">
+          <div className="col-span-2 rounded-2xl border border-border-warm bg-cream/70 px-3.5 py-3 sm:col-span-1">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
-              <UtensilsCrossed className="h-3.5 w-3.5 text-rust" />
-              Pan / Dish
+              {isDrink ? (
+                <Martini className="h-3.5 w-3.5 text-rust" />
+              ) : (
+                <UtensilsCrossed className="h-3.5 w-3.5 text-rust" />
+              )}
+              {isDrink ? 'Glassware & Tools' : 'Pan / Dish'}
             </div>
             <div className="mt-1 text-sm font-semibold leading-snug text-espresso">
               {recipe.panSize || '—'}
@@ -405,7 +455,7 @@ export function RecipeCardView({
               <span className="mr-1 text-xs font-semibold uppercase tracking-wider text-espresso-muted">
                 Batch
               </span>
-              {SCALE_PRESETS.map((preset) => {
+              {scalePresets.map((preset) => {
                 const active = Math.abs(multiplier - preset) < 0.01
                 return (
                   <button
@@ -475,56 +525,112 @@ export function RecipeCardView({
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
-              <span className="text-xs text-espresso-muted">{recipe.servingsUnit}</span>
+              <span className="text-xs text-espresso-muted">{scaledYieldUnit}</span>
             </div>
           </div>
 
-          {/* Row 2: Weight vs Volume Toggle + High Altitude Toggle + Copy Recipe */}
+          {/* Row 2: Measurement Toggle + High Altitude Toggle + Copy Recipe */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
-              {/* Weight vs Volume segmented pill */}
+              {/* Measurement segmented pill (drink-aware vs food) */}
               <div
                 className="inline-flex items-center rounded-full border border-border-warm bg-paper p-0.5"
                 role="group"
                 aria-label="Measurement units"
               >
-                <button
-                  type="button"
-                  onClick={() => setMeasureMode('volume')}
-                  className={cn(
-                    'rounded-full px-3 py-1.5 text-xs font-semibold transition',
-                    measureMode === 'volume'
-                      ? 'bg-espresso text-paper'
-                      : 'text-espresso-soft hover:text-espresso',
-                  )}
-                >
-                  Volume
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMeasureMode('grams')}
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition',
-                    measureMode === 'grams'
-                      ? 'bg-espresso text-paper'
-                      : 'text-espresso-soft hover:text-espresso',
-                  )}
-                >
-                  <Scale className="h-3 w-3" />
-                  Weight (g)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMeasureMode('ounces')}
-                  className={cn(
-                    'rounded-full px-2.5 py-1.5 text-xs font-semibold transition',
-                    measureMode === 'ounces'
-                      ? 'bg-espresso text-paper'
-                      : 'text-espresso-soft hover:text-espresso',
-                  )}
-                >
-                  oz
-                </button>
+                {isDrink ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setMeasureMode('volume')}
+                      className={cn(
+                        'rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                        measureMode === 'volume'
+                          ? 'bg-espresso text-paper'
+                          : 'text-espresso-soft hover:text-espresso',
+                      )}
+                    >
+                      fl oz
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMeasureMode('ml')}
+                      className={cn(
+                        'rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                        measureMode === 'ml'
+                          ? 'bg-espresso text-paper'
+                          : 'text-espresso-soft hover:text-espresso',
+                      )}
+                    >
+                      mL
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMeasureMode('spoons')}
+                      className={cn(
+                        'rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                        measureMode === 'spoons'
+                          ? 'bg-espresso text-paper'
+                          : 'text-espresso-soft hover:text-espresso',
+                      )}
+                    >
+                      tbsp / tsp
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMeasureMode('grams')}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold transition',
+                        measureMode === 'grams'
+                          ? 'bg-espresso text-paper'
+                          : 'text-espresso-soft hover:text-espresso',
+                      )}
+                    >
+                      <Scale className="h-3 w-3" />
+                      g
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setMeasureMode('volume')}
+                      className={cn(
+                        'rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                        measureMode === 'volume'
+                          ? 'bg-espresso text-paper'
+                          : 'text-espresso-soft hover:text-espresso',
+                      )}
+                    >
+                      Volume
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMeasureMode('grams')}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                        measureMode === 'grams'
+                          ? 'bg-espresso text-paper'
+                          : 'text-espresso-soft hover:text-espresso',
+                      )}
+                    >
+                      <Scale className="h-3 w-3" />
+                      Weight (g)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMeasureMode('ounces')}
+                      className={cn(
+                        'rounded-full px-2.5 py-1.5 text-xs font-semibold transition',
+                        measureMode === 'ounces'
+                          ? 'bg-espresso text-paper'
+                          : 'text-espresso-soft hover:text-espresso',
+                      )}
+                    >
+                      oz
+                    </button>
+                  </>
+                )}
               </div>
 
               {/* High Altitude Pill Toggle */}
@@ -601,7 +707,7 @@ export function RecipeCardView({
           )}
 
           {/* High Altitude General Notes Callout */}
-          {highAltitude && recipe.altitudeNotes && (
+          {!isDrink && highAltitude && recipe.altitudeNotes && (
             <div className="flex items-start gap-2.5 rounded-xl border border-alpine/30 bg-alpine-soft px-4 py-3 text-sm leading-relaxed text-espresso">
               <Mountain className="mt-0.5 h-4 w-4 shrink-0 text-alpine" />
               <div>
@@ -709,7 +815,7 @@ export function RecipeCardView({
                           </span>
                         )}
 
-                        {highAltitude && ing.altitudeNote && (
+                        {!isDrink && highAltitude && ing.altitudeNote && (
                           <span className="mt-1 flex items-center gap-1 rounded-lg bg-alpine-soft px-2 py-1 text-xs font-medium text-alpine">
                             <Mountain className="h-3 w-3 shrink-0" />
                             {ing.altitudeNote}
@@ -800,6 +906,25 @@ export function RecipeCardView({
               )
             })}
           </ol>
+
+          {/* Notes & Variations */}
+          {noteParagraphs.length > 0 && (
+            <div className="mt-7 rounded-2xl border border-border-warm bg-cream/55 p-5">
+              <div className="mb-3 flex items-center gap-2">
+                <BookOpen className="h-4 w-4 text-rust" />
+                <h3 className="font-display text-lg font-semibold text-espresso">
+                  Notes &amp; Variations
+                </h3>
+              </div>
+              <div className="space-y-3 text-sm leading-relaxed text-espresso-soft">
+                {noteParagraphs.map((para, i) => (
+                  <p key={i} className="whitespace-pre-line">
+                    {para}
+                  </p>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Gallery Strip */}
           {recipe.photos.length > 1 && (

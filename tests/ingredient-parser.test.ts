@@ -41,4 +41,22 @@ describe('quick-add ingredient line parser', () => {
     expect(parsed.unit).toBe('(15 oz) can')
     expect(parsed.name).toBe('creamed corn')
   })
+
+  it('normalizes bare oz to fl oz and supports bar units for drink recipes', () => {
+    const bourbon = parseIngredientLine('2 oz bourbon whiskey', { recipeType: 'drink' })
+    expect(bourbon.quantity).toBe(2)
+    expect(bourbon.unit).toBe('fl oz')
+    expect(bourbon.name).toBe('bourbon whiskey')
+    expect(bourbon.weightGrams).toBeCloseTo(55.5, 0)
+
+    const bitters = parseIngredientLine('2 dashes Angostura bitters', { recipeType: 'drink' })
+    expect(bitters.quantity).toBe(2)
+    expect(bitters.unit).toBe('dash')
+    expect(bitters.name).toBe('Angostura bitters')
+
+    const jigger = parseIngredientLine('1 jigger rye whiskey', { recipeType: 'drink' })
+    expect(jigger.quantity).toBe(1)
+    expect(jigger.unit).toBe('jigger')
+    expect(jigger.name).toBe('rye whiskey')
+  })
 })

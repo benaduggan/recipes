@@ -25,11 +25,34 @@ const RECIPE_QUICK_PROMPTS = [
   'Can I prep this ahead of time?',
 ]
 
+const DRINK_QUICK_PROMPTS = [
+  'What spirit or liqueur swaps work well here?',
+  'How do I make a non-alcoholic mocktail version?',
+  'How should I batch this for a pitcher or party?',
+  'How can I adjust the sweetness or tartness?',
+]
+
 const HOME_QUICK_PROMPTS = [
   'What can I make with sour cream and corn?',
-  'Suggest a quick weeknight dinner from our recipes',
+  'Suggest a cocktail or drink from our book',
   'Which recipes work well for a holiday crowd?',
 ]
+
+function formatMeasureModeShort(mode: string): string {
+  if (mode === 'grams') return 'g'
+  if (mode === 'ounces') return 'oz'
+  if (mode === 'ml') return 'mL'
+  if (mode === 'spoons') return 'tbsp/tsp'
+  return 'Vol'
+}
+
+function formatMeasureModeLabel(mode: string, isDrink: boolean): string {
+  if (mode === 'grams') return 'Weight (g)'
+  if (mode === 'ounces') return 'Weight (oz)'
+  if (mode === 'ml') return 'Metric (mL)'
+  if (mode === 'spoons') return 'Spoons (tbsp/tsp)'
+  return isDrink ? 'fl oz' : 'Volume'
+}
 
 export function AskChefDrawer() {
   const { livePageContext, chatOpen, setChatOpen, aiConfigured } = useAppContext()
@@ -57,19 +80,20 @@ export function AskChefDrawer() {
     lastSignatureRef.current = null
   }, [scopeKey])
 
-  // Detect live recipe context changes (multiplier / weight mode / high altitude) mid-thread
+  // Detect live recipe context changes (multiplier / unit mode / high altitude) mid-thread
   useEffect(() => {
     if (!livePageContext || livePageContext.kind !== 'recipe') return
-    const unitLabel =
-      livePageContext.measureMode === 'grams'
-        ? 'Weight (g)'
-        : livePageContext.measureMode === 'ounces'
-          ? 'Weight (oz)'
-          : 'Volume'
-    const altLabel = livePageContext.highAltitude
-      ? `High Altitude (${livePageContext.altitudeFt.toLocaleString()} ft)`
-      : 'Standard'
-    const sig = `${formatMultiplier(livePageContext.multiplier)} Batch · ${unitLabel} · ${altLabel}`
+    const isDrink = livePageContext.recipeType === 'drink'
+    const unitLabel = formatMeasureModeLabel(livePageContext.measureMode, isDrink)
+    const parts = [`${formatMultiplier(livePageContext.multiplier)} Batch`, unitLabel]
+    if (!isDrink) {
+      parts.push(
+        livePageContext.highAltitude
+          ? `High Altitude (${livePageContext.altitudeFt.toLocaleString()} ft)`
+          : 'Standard',
+      )
+    }
+    const sig = parts.join(' · ')
 
     if (lastSignatureRef.current === null) {
       lastSignatureRef.current = sig
@@ -200,18 +224,25 @@ export function AskChefDrawer() {
     }
   }
 
+  const isDrinkContext =
+    livePageContext?.kind === 'recipe' && livePageContext.recipeType === 'drink'
+
   const quickPrompts =
-    livePageContext?.kind === 'recipe' ? RECIPE_QUICK_PROMPTS : HOME_QUICK_PROMPTS
+    livePageContext?.kind === 'recipe'
+      ? isDrinkContext
+        ? DRINK_QUICK_PROMPTS
+        : RECIPE_QUICK_PROMPTS
+      : HOME_QUICK_PROMPTS
 
   const contextSummary =
     livePageContext?.kind === 'recipe'
-      ? `${livePageContext.title} · ${formatMultiplier(livePageContext.multiplier)} · ${
-          livePageContext.measureMode === 'grams'
-            ? 'g'
-            : livePageContext.measureMode === 'ounces'
-              ? 'oz'
-              : 'Vol'
-        }${livePageContext.highAltitude ? ` · ${livePageContext.altitudeFt.toLocaleString()} ft` : ''}`
+      ? `${livePageContext.title} · ${formatMultiplier(livePageContext.multiplier)} · ${formatMeasureModeShort(
+          livePageContext.measureMode,
+        )}${
+          !isDrinkContext && livePageContext.highAltitude
+            ? ` · ${livePageContext.altitudeFt.toLocaleString()} ft`
+            : ''
+        }`
       : `Recipe Library (${livePageContext?.recipes.length ?? 0} indexed)`
 
   return (
@@ -308,15 +339,23 @@ export function AskChefDrawer() {
                   Live kitchen context active
                 </div>
                 {livePageContext?.kind === 'recipe' ? (
-                  <p>
-                    I can see <strong>{livePageContext.title}</strong> with your current batch size,
-                    unit toggle, altitude setting, and family notes. Ask about swaps, timing, or
-                    troubleshooting!
-                  </p>
+                  isDrinkContext ? (
+                    <p>
+                      I can see <strong>{livePageContext.title}</strong> with your current batch
+                      size, unit toggle, variations, and notes. Ask about spirit swaps, mocktails,
+                      or batching for a crowd!
+                    </p>
+                  ) : (
+                    <p>
+                      I can see <strong>{livePageContext.title}</strong> with your current batch
+                      size, unit toggle, altitude setting, and family notes. Ask about swaps,
+                      timing, or troubleshooting!
+                    </p>
+                  )
                 ) : (
                   <p>
-                    I can see all recipes in your family book. Ask what you can cook with ingredients
-                    in your fridge, or for dinner ideas!
+                    I can see all food &amp; drink recipes in your family book. Ask what you can
+                    make with ingredients on hand, or for pairing ideas!
                   </p>
                 )}
               </div>
@@ -403,7 +442,11 @@ export function AskChefDrawer() {
                   sendMessage(input)
                 }
               }}
-              placeholder="Ask about swaps, timing, altitude, or pan sizes…"
+              placeholder={
+                isDrinkContext
+                  ? 'Ask about spirit swaps, mocktails, ice, or batching…'
+                  : 'Ask about swaps, timing, altitude, or pan sizes…'
+              }
               className="max-h-28 flex-1 resize-none rounded-xl border border-border-warm bg-paper px-3 py-2 text-sm text-espresso placeholder:text-espresso-muted/70 focus:border-rust focus:outline-none"
             />
             <button

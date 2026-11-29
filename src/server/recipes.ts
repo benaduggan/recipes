@@ -29,9 +29,14 @@ import type {
   RecipeRevision,
   RecipeSnapshot,
   RecipeSummary,
+  RecipeType,
   Step,
   Tag,
 } from '@/lib/types'
+
+function normalizeRecipeType(raw: string | null | undefined): RecipeType {
+  return raw === 'drink' ? 'drink' : 'food'
+}
 
 function normalizeTagName(raw: string): string {
   return raw
@@ -142,11 +147,24 @@ export function updateAppSettings(input: {
   return getAppSettings()
 }
 
-export function listAllTags(): Tag[] {
+export function listAllTags(recipeType?: RecipeType): Tag[] {
   const sqlite = getSqlite()
+  if (recipeType) {
+    const rows = sqlite
+      .prepare(
+        `SELECT t.id, t.name, COUNT(DISTINCT r.id) AS usage_count
+         FROM tags t
+         INNER JOIN recipe_tags rt ON rt.tag_id = t.id
+         INNER JOIN recipes r ON r.id = rt.recipe_id AND r.deleted_at IS NULL AND r.recipe_type = ?
+         GROUP BY t.id, t.name
+         ORDER BY usage_count DESC, t.name ASC`,
+      )
+      .all(recipeType) as Array<{ id: string; name: string }>
+    return rows.map((r) => ({ id: r.id, name: r.name }))
+  }
   const rows = sqlite
     .prepare(
-      `SELECT t.id, t.name, COUNT(rt.recipe_id) AS usage_count
+      `SELECT t.id, t.name, COUNT(DISTINCT r.id) AS usage_count
        FROM tags t
        LEFT JOIN recipe_tags rt ON rt.tag_id = t.id
        LEFT JOIN recipes r ON r.id = rt.recipe_id AND r.deleted_at IS NULL
@@ -158,7 +176,7 @@ export function listAllTags(): Tag[] {
 }
 
 /**
- * Automatically populates the 4 starter sample recipes once on a brand-new empty DB.
+ * Automatically populates the starter sample recipes once on a brand-new empty DB.
  * Guarded by app_settings('sample_recipes_seeded') so deleting them later won't resurrect them.
  */
 export function ensureSampleRecipesSeeded(): void {
@@ -196,6 +214,7 @@ export type RecipeSort = 'recent' | 'cooked' | 'alpha'
 export function listRecipes(options?: {
   q?: string
   tags?: string[]
+  recipeType?: RecipeType
   sort?: RecipeSort
 }): RecipeSummary[] {
   ensureSampleRecipesSeeded()
@@ -217,6 +236,12 @@ export function listRecipes(options?: {
         .all()
         .filter((r) => !r.deletedAt)
     : db.select().from(recipes).where(isNull(recipes.deletedAt)).all()
+
+  if (options?.recipeType) {
+    recipeRows = recipeRows.filter(
+      (r) => normalizeRecipeType(r.recipeType) === options.recipeType,
+    )
+  }
 
   if (recipeRows.length === 0) return []
 
@@ -299,6 +324,7 @@ export function listRecipes(options?: {
     const cStats = commentStatsMap.get(r.id)
     return {
       id: r.id,
+      recipeType: normalizeRecipeType(r.recipeType),
       title: r.title,
       description: r.description,
       servings: r.servings,
@@ -351,6 +377,7 @@ export function listDeletedRecipes(): RecipeSummary[] {
 
   return deletedRows.map((r) => ({
     id: r.id,
+    recipeType: normalizeRecipeType(r.recipeType),
     title: r.title,
     description: r.description,
     servings: r.servings,
@@ -489,8 +516,10 @@ function hydrateRecipe(
   return {
     id: row.id,
     shareToken: options.includeComments ? row.shareToken : row.shareToken,
+    recipeType: normalizeRecipeType(row.recipeType),
     title: row.title,
     description: row.description,
+    notes: row.notes,
     servings: row.servings,
     servingsUnit: row.servingsUnit,
     prepTimeMin: row.prepTimeMin,
@@ -519,8 +548,10 @@ function hydrateRecipe(
 
 function buildSnapshot(recipe: Recipe): RecipeSnapshot {
   return {
+    recipeType: recipe.recipeType,
     title: recipe.title,
     description: recipe.description,
+    notes: recipe.notes,
     servings: recipe.servings,
     servingsUnit: recipe.servingsUnit,
     prepTimeMin: recipe.prepTimeMin,
@@ -572,8 +603,10 @@ export function createRecipe(input: RecipeInput): Recipe {
     db.insert(recipes)
       .values({
         id,
+        recipeType: normalizeRecipeType(input.recipeType),
         title: input.title,
         description: input.description || null,
+        notes: input.notes || null,
         servings: input.servings,
         servingsUnit: input.servingsUnit || 'servings',
         prepTimeMin: input.prepTimeMin ?? null,
@@ -661,8 +694,10 @@ export function updateRecipe(id: string, input: RecipeInput): Recipe {
     // 2. Update recipe metadata
     db.update(recipes)
       .set({
+        recipeType: normalizeRecipeType(input.recipeType),
         title: input.title,
         description: input.description || null,
+        notes: input.notes || null,
         servings: input.servings,
         servingsUnit: input.servingsUnit || 'servings',
         prepTimeMin: input.prepTimeMin ?? null,
@@ -754,8 +789,10 @@ export function restoreRecipeRevision(
 
   const snapshot = JSON.parse(rev.snapshotJson) as RecipeSnapshot
   return updateRecipe(recipeId, {
+    recipeType: normalizeRecipeType(snapshot.recipeType),
     title: snapshot.title,
     description: snapshot.description,
+    notes: snapshot.notes ?? null,
     servings: snapshot.servings,
     servingsUnit: snapshot.servingsUnit,
     prepTimeMin: snapshot.prepTimeMin,
@@ -1040,7 +1077,7 @@ export function getHomeContextForAi(): LiveHomeContext {
   const db = getDb()
   const settings = getAppSettings()
   const allRecipes = db
-    .select({ id: recipes.id, title: recipes.title })
+    .select({ id: recipes.id, recipeType: recipes.recipeType, title: recipes.title })
     .from(recipes)
     .where(isNull(recipes.deletedAt))
     .orderBy(desc(recipes.updatedAt))
@@ -1085,6 +1122,7 @@ export function getHomeContextForAi(): LiveHomeContext {
     altitudeFt: settings.defaultAltitudeFt,
     recipes: allRecipes.map((r) => ({
       id: r.id,
+      recipeType: normalizeRecipeType(r.recipeType),
       title: r.title,
       tags: tagsMap.get(r.id) ?? [],
       keyIngredients: ingMap.get(r.id) ?? [],

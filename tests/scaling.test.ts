@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   computeMultiplierFromServings,
+  formatCompactYield,
   formatKitchenNumber,
   formatMultiplier,
   formatScaledQuantity,
+  formatYieldUnit,
   pluralizeCountIngredientName,
   pluralizeUnit,
 } from '@/lib/scaling'
@@ -52,5 +54,15 @@ describe('scaling & kitchen fraction formatting', () => {
     expect(formatMultiplier(1.6667)).toBe('1.67×')
     expect(formatMultiplier(2)).toBe('2×')
     expect(formatMultiplier(1.5)).toBe('1.5×')
+  })
+
+  it('pluralizes yield units, compact yields, and drink countable nouns', () => {
+    expect(formatYieldUnit('cocktail', 1)).toBe('cocktail')
+    expect(formatYieldUnit('cocktail', 2)).toBe('cocktails')
+    expect(formatCompactYield(8, 'servings')).toBe('Serves 8')
+    expect(formatCompactYield(1, 'cocktail')).toBe('1 cocktail')
+    expect(formatCompactYield(1, 'cocktail', 4)).toBe('4 cocktails')
+    expect(pluralizeCountIngredientName('egg white', 1)).toBe('egg white')
+    expect(pluralizeCountIngredientName('egg white', 2)).toBe('egg whites')
   })
 })

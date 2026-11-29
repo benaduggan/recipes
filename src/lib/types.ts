@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+export type RecipeType = 'food' | 'drink'
+
 export interface Ingredient {
   id: string
   recipeId: string
@@ -53,8 +55,10 @@ export interface Comment {
 export interface Recipe {
   id: string
   shareToken: string | null
+  recipeType: RecipeType
   title: string
   description: string | null
+  notes: string | null
   servings: number
   servingsUnit: string
   prepTimeMin: number | null
@@ -82,6 +86,7 @@ export interface Recipe {
 
 export interface RecipeSummary {
   id: string
+  recipeType: RecipeType
   title: string
   description: string | null
   servings: number
@@ -111,8 +116,10 @@ export interface RecipeRevision {
 }
 
 export interface RecipeSnapshot {
+  recipeType?: RecipeType
   title: string
   description: string | null
+  notes?: string | null
   servings: number
   servingsUnit: string
   prepTimeMin: number | null
@@ -144,13 +151,15 @@ export interface BackupInfo {
   createdAt: string
 }
 
-export type MeasureMode = 'volume' | 'grams' | 'ounces'
+export type MeasureMode = 'volume' | 'grams' | 'ounces' | 'ml' | 'spoons'
 
 export interface LiveRecipeContext {
   kind: 'recipe'
   recipeId: string
+  recipeType: RecipeType
   title: string
   description: string | null
+  notes: string | null
   baseServings: number
   servingsUnit: string
   multiplier: number
@@ -189,6 +198,7 @@ export interface LiveHomeContext {
   altitudeFt: number
   recipes: Array<{
     id: string
+    recipeType: RecipeType
     title: string
     tags: string[]
     keyIngredients: string[]
@@ -220,8 +230,10 @@ export const StepInputSchema = z.object({
 })
 
 export const RecipeInputSchema = z.object({
+  recipeType: z.enum(['food', 'drink']).optional().default('food'),
   title: z.string().trim().min(1, 'Title is required').max(200),
   description: z.string().trim().nullable().optional(),
+  notes: z.string().trim().max(4000).nullable().optional(),
   servings: z.number().positive().max(1000).default(4),
   servingsUnit: z.string().trim().min(1).max(60).default('servings'),
   prepTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
@@ -245,30 +257,37 @@ export const RecipeInputSchema = z.object({
 export type RecipeInput = z.infer<typeof RecipeInputSchema>
 
 export const AiExtractedRecipeSchema = z.object({
+  recipeType: z
+    .enum(['food', 'drink'])
+    .describe('Classify as "drink" for cocktails, mocktails, smoothies, coffee/tea, punches, or beverages; otherwise "food"'),
   title: z.string().describe('Clean, concise recipe title'),
   description: z
     .string()
     .nullable()
-    .describe('1-2 sentence warm summary of the dish'),
-  servings: z.number().positive().describe('Numeric base yield, e.g. 6'),
+    .describe('1-2 sentence warm summary of the dish or drink'),
+  notes: z
+    .string()
+    .nullable()
+    .describe('Optional non-step tips, variations, spirit swaps, or serving suggestions'),
+  servings: z.number().positive().describe('Numeric base yield, e.g. 6 or 1'),
   servingsUnit: z
     .string()
-    .describe('Unit for yield, e.g. "servings", "cookies", "loaves"'),
+    .describe('Unit for yield, e.g. "servings", "cocktail", "drinks", "cookies", "loaves"'),
   prepTimeMin: z.number().int().nullable().describe('Active prep time in minutes'),
-  cookTimeMin: z.number().int().nullable().describe('Cook or bake time in minutes'),
+  cookTimeMin: z.number().int().nullable().describe('Cook, bake, or infuse time in minutes (null for cold/no-cook drinks)'),
   ovenTempF: z
     .number()
     .int()
     .nullable()
-    .describe('Oven temperature in Fahrenheit if applicable'),
+    .describe('Oven temperature in Fahrenheit if applicable (null for drinks and stovetop dishes)'),
   panSize: z
     .string()
     .nullable()
-    .describe('Pan or cookware size, e.g. "8x8 inch baking dish"'),
+    .describe('Pan/cookware size for food (e.g. "8x8 inch baking dish") or glassware/tools for drinks (e.g. "Rocks glass · cocktail shaker")'),
   scalingNotes: z
     .string()
     .nullable()
-    .describe('Optional hint for doubling/halving pan size or bake time'),
+    .describe('Optional hint for doubling/halving pan size, bake time, or pitcher batching'),
   ingredients: z.array(
     z.object({
       sectionHeader: z

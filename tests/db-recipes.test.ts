@@ -16,6 +16,7 @@ import {
   getRecipeById,
   getRecipeByShareToken,
   getScopedSharePhoto,
+  listAllTags,
   listDeletedRecipes,
   listRecipeRevisions,
   listRecipes,
@@ -211,13 +212,35 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
     expect(resolveAuthorName(headers, 'Spoofed')).toBe('Ben Duggan')
     expect(resolveAuthorName(new Headers(), 'Local Dev')).toBe('Local Dev')
 
-    // All 4 sample family recipes can be seeded cleanly
-    expect(SAMPLE_RECIPES).toHaveLength(4)
+    // All built-in sample family recipes can be seeded cleanly
+    expect(SAMPLE_RECIPES).toHaveLength(5)
     for (const sample of SAMPLE_RECIPES) {
       const inserted = createRecipe(sample)
       expect(inserted.ingredients.length).toBeGreaterThan(0)
       expect(inserted.steps.length).toBeGreaterThan(0)
     }
+
+    // Food vs Drink filtering, type-scoped tags, and notes FTS5 search
+    const drinksOnly = listRecipes({ recipeType: 'drink' })
+    expect(drinksOnly.length).toBe(1)
+    expect(drinksOnly[0].title).toBe('Pomegranate Whiskey Sour')
+    expect(drinksOnly[0].recipeType).toBe('drink')
+
+    const foodsOnly = listRecipes({ recipeType: 'food' })
+    expect(foodsOnly.every((r) => r.recipeType === 'food')).toBe(true)
+    expect(foodsOnly.some((r) => r.title === 'Pomegranate Whiskey Sour')).toBe(false)
+
+    const drinkTags = listAllTags('drink').map((t) => t.name)
+    expect(drinkTags).toContain('cocktail')
+    expect(drinkTags).not.toContain('baking')
+
+    const foodTags = listAllTags('food').map((t) => t.name)
+    expect(foodTags).toContain('baking')
+    expect(foodTags).not.toContain('cocktail')
+
+    // Notes field is indexed in FTS5
+    const notesMatch = listRecipes({ q: 'Muddled Smash', recipeType: 'drink' })
+    expect(notesMatch.map((r) => r.title)).toContain('Pomegranate Whiskey Sour')
 
     // Permanent delete
     await permanentlyDeleteRecipe(rec.id)

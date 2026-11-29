@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
-  BookOpen,
   ChevronDown,
   PenLine,
   Plus,
@@ -13,6 +12,7 @@ import {
 import { useAppContext } from './AppContext'
 import { AuthorNameModal } from './AuthorNameModal'
 import { AskChefDrawer } from './AskChefDrawer'
+import { BrandIcon } from './BrandIcon'
 
 export function LayoutShell({ children }: { children: React.ReactNode }) {
   const { authorName, authManaged, openAuthorPrompt } = useAppContext()
@@ -37,9 +37,7 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
             to="/"
             className="group flex items-center gap-2.5 text-espresso transition hover:text-rust"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-espresso text-butter shadow-xs transition group-hover:bg-rust">
-              <BookOpen className="h-5 w-5" />
-            </span>
+            <BrandIcon className="h-10 w-10 shrink-0 drop-shadow-xs transition-transform duration-150 group-hover:scale-[1.04] sm:h-11 sm:w-11" />
             <span className="font-display text-xl font-semibold tracking-tight">
               Recipes
             </span>

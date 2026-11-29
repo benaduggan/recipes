@@ -3,26 +3,32 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import {
   Clock,
   Loader2,
+  Martini,
   MessageSquare,
   Mountain,
   PenLine,
   Search,
   Sparkles,
   Users,
+  UtensilsCrossed,
   X,
 } from 'lucide-react'
 import { z } from 'zod'
 import { getHomeAiContextFn, listRecipesFn } from '@/server/fns'
 import type { RecipeSort } from '@/server/recipes'
-import type { RecipeSummary, Tag } from '@/lib/types'
+import type { RecipeSummary, RecipeType, Tag } from '@/lib/types'
+import { formatCompactYield } from '@/lib/scaling'
 import { cn, formatTotalTime } from '@/lib/utils'
 import { useAppContext } from '@/components/AppContext'
 
 const MAX_VISIBLE_TAGS = 8
 
+type TypeFilter = 'all' | RecipeType
+
 const HomeSearchSchema = z.object({
   q: z.string().optional(),
   tag: z.string().optional(),
+  type: z.enum(['all', 'food', 'drink']).optional(),
   sort: z.enum(['recent', 'alpha']).optional(),
 })
 
@@ -31,6 +37,7 @@ export const Route = createFileRoute('/_app/')({
   loaderDeps: ({ search }) => ({
     q: search.q,
     tag: search.tag,
+    type: search.type,
     sort: search.sort,
   }),
   loader: async ({ deps }) => {
@@ -38,6 +45,7 @@ export const Route = createFileRoute('/_app/')({
       data: {
         q: deps.q,
         tags: deps.tag ? [deps.tag] : undefined,
+        recipeType: deps.type && deps.type !== 'all' ? deps.type : undefined,
         sort: deps.sort,
       },
     })
@@ -51,6 +59,7 @@ function HomePage() {
   const { setLivePageContext, setAiConfigured } = useAppContext()
 
   const [query, setQuery] = useState(searchParams.q ?? '')
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>(searchParams.type ?? 'all')
   const [selectedTags, setSelectedTags] = useState<string[]>(
     searchParams.tag ? [searchParams.tag] : [],
   )
@@ -72,6 +81,12 @@ function HomePage() {
     }
   }, [searchParams.tag])
 
+  useEffect(() => {
+    if (searchParams.type && searchParams.type !== typeFilter) {
+      setTypeFilter(searchParams.type)
+    }
+  }, [searchParams.type])
+
   // Populate Ask Chef home library index
   useEffect(() => {
     let active = true
@@ -85,7 +100,7 @@ function HomePage() {
     }
   }, [setLivePageContext, recipes.length])
 
-  // Instant FTS5 search & multi-tag filter
+  // Instant FTS5 search, type filter & multi-tag filter
   useEffect(() => {
     const timer = setTimeout(async () => {
       setLoading(true)
@@ -94,6 +109,7 @@ function HomePage() {
           data: {
             q: query.trim() || undefined,
             tags: selectedTags.length > 0 ? selectedTags : undefined,
+            recipeType: typeFilter === 'all' ? undefined : typeFilter,
             sort,
           },
         })
@@ -104,7 +120,13 @@ function HomePage() {
       }
     }, 140)
     return () => clearTimeout(timer)
-  }, [query, selectedTags, sort])
+  }, [query, selectedTags, typeFilter, sort])
+
+  const handleTypeChange = (next: TypeFilter) => {
+    setTypeFilter(next)
+    setSelectedTags([])
+    setShowAllTags(false)
+  }
 
   const toggleTag = (tagName: string) => {
     setSelectedTags((prev) =>
@@ -121,7 +143,21 @@ function HomePage() {
       ].slice(0, Math.max(MAX_VISIBLE_TAGS, selectedTags.length))
 
   const hiddenTagCount = Math.max(0, allTags.length - visibleTags.length)
-  const hasFilters = Boolean(query.trim() || selectedTags.length > 0)
+  const hasFilters = Boolean(query.trim() || selectedTags.length > 0 || typeFilter !== 'all')
+
+  const searchPlaceholder =
+    typeFilter === 'drink'
+      ? 'Search cocktails, spirits ("bourbon"), juices, garnishes, or notes…'
+      : typeFilter === 'food'
+        ? 'Search dishes, ingredients ("jiffy", "sour cream"), tags, or notes…'
+        : 'Search food & drinks, ingredients ("bourbon", "sour cream"), tags, or notes…'
+
+  const headingText =
+    typeFilter === 'drink'
+      ? 'What are we pouring tonight?'
+      : typeFilter === 'food'
+        ? 'What are we cooking up today?'
+        : 'What are we making today?'
 
   return (
     <div className="space-y-6">
@@ -129,31 +165,63 @@ function HomePage() {
       <section className="recipe-paper rounded-3xl p-5 sm:p-7">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <h1 className="font-display text-2xl font-semibold tracking-tight text-espresso sm:text-3xl">
-            What are we cooking up today?
+            {headingText}
           </h1>
 
-          {/* Sort selector */}
-          <div className="flex items-center gap-1.5 self-start rounded-full border border-border-warm bg-cream/70 p-1 md:self-auto">
-            {(
-              [
-                ['recent', 'Recently Added'],
-                ['alpha', 'A–Z'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setSort(key)}
-                className={cn(
-                  'rounded-full px-3 py-1 text-xs font-semibold transition',
-                  sort === key
-                    ? 'bg-espresso text-paper'
-                    : 'text-espresso-soft hover:text-espresso',
-                )}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+            {/* All / Food / Drinks Filter */}
+            <div
+              className="inline-flex items-center gap-0.5 rounded-full border border-border-warm bg-cream/70 p-1"
+              role="group"
+              aria-label="Filter by recipe type"
+            >
+              {(
+                [
+                  ['all', 'All', null],
+                  ['food', 'Food', UtensilsCrossed],
+                  ['drink', 'Drinks', Martini],
+                ] as const
+              ).map(([key, label, Icon]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleTypeChange(key)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition',
+                    typeFilter === key
+                      ? 'bg-rust text-paper shadow-xs'
+                      : 'text-espresso-soft hover:text-espresso',
+                  )}
+                >
+                  {Icon && <Icon className="h-3.5 w-3.5" />}
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Sort selector */}
+            <div className="flex items-center gap-1 rounded-full border border-border-warm bg-cream/70 p-1">
+              {(
+                [
+                  ['recent', 'Recent'],
+                  ['alpha', 'A–Z'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setSort(key)}
+                  className={cn(
+                    'rounded-full px-3 py-1 text-xs font-semibold transition',
+                    sort === key
+                      ? 'bg-espresso text-paper'
+                      : 'text-espresso-soft hover:text-espresso',
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -164,7 +232,7 @@ function HomePage() {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder='Search titles, ingredients ("jiffy", "sour cream"), tags, or notes…'
+            placeholder={searchPlaceholder}
             className="w-full rounded-2xl border border-border-warm bg-cream/55 py-3.5 pl-11 pr-10 text-sm text-espresso placeholder:text-espresso-muted/75 focus:border-rust focus:bg-paper focus:outline-none"
           />
           {query && (
@@ -260,6 +328,7 @@ function HomePage() {
                 onClick={() => {
                   setQuery('')
                   setSelectedTags([])
+                  setTypeFilter('all')
                 }}
                 className="mt-5 rounded-xl bg-espresso px-5 py-2.5 text-sm font-semibold text-paper hover:bg-rust"
               >
@@ -302,6 +371,8 @@ function HomePage() {
         <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {recipes.map((recipe) => {
             const totalTime = formatTotalTime(recipe.prepTimeMin, recipe.cookTimeMin)
+            const isDrink = recipe.recipeType === 'drink'
+            const yieldLabel = formatCompactYield(recipe.servings, recipe.servingsUnit)
             return (
               <Link
                 key={recipe.id}
@@ -317,7 +388,16 @@ function HomePage() {
                       loading="lazy"
                       className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                     />
-                    {recipe.altitudeEnabled && (
+                    {isDrink && (
+                      <span
+                        title="Drink recipe"
+                        className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-paper/90 px-2.5 py-1 text-[11px] font-semibold text-rust shadow-xs backdrop-blur-xs"
+                      >
+                        <Martini className="h-3 w-3" />
+                        Drink
+                      </span>
+                    )}
+                    {!isDrink && recipe.altitudeEnabled && (
                       <span
                         title="Altitude adjustment"
                         aria-label="Altitude adjustment"
@@ -329,10 +409,24 @@ function HomePage() {
                   </div>
                 ) : (
                   /* Warm typographic fallback card */
-                  <div className="relative flex aspect-[16/10] flex-col justify-between bg-gradient-to-br from-butter-soft via-cream to-cream-deep p-5">
+                  <div
+                    className={cn(
+                      'relative flex aspect-[16/10] flex-col justify-between p-5',
+                      isDrink
+                        ? 'bg-gradient-to-br from-rust-soft via-cream to-butter-soft'
+                        : 'bg-gradient-to-br from-butter-soft via-cream to-cream-deep',
+                    )}
+                  >
                     <div className="flex items-center justify-between">
-                      <span className="h-1 w-10 rounded-full bg-rust/70" />
-                      {recipe.altitudeEnabled && (
+                      {isDrink ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-paper/80 px-2.5 py-0.5 text-[11px] font-semibold text-rust">
+                          <Martini className="h-3 w-3" />
+                          Drink
+                        </span>
+                      ) : (
+                        <span className="h-1 w-10 rounded-full bg-rust/70" />
+                      )}
+                      {!isDrink && recipe.altitudeEnabled && (
                         <span
                           title="Altitude adjustment"
                           aria-label="Altitude adjustment"
@@ -345,8 +439,8 @@ function HomePage() {
                     <div className="font-display text-2xl font-semibold leading-snug text-espresso transition group-hover:text-rust">
                       {recipe.title}
                     </div>
-                    <div className="text-[11px] font-medium uppercase tracking-wider text-espresso-muted">
-                      {recipe.panSize || `Serves ${recipe.servings}`}
+                    <div className="truncate text-[11px] font-medium uppercase tracking-wider text-espresso-muted">
+                      {recipe.panSize || yieldLabel}
                     </div>
                   </div>
                 )}
@@ -372,8 +466,12 @@ function HomePage() {
                   <div className="mt-auto pt-4">
                     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs font-medium text-espresso-muted">
                       <span className="inline-flex items-center gap-1">
-                        <Users className="h-3.5 w-3.5 text-rust" />
-                        Serves {recipe.servings}
+                        {isDrink ? (
+                          <Martini className="h-3.5 w-3.5 text-rust" />
+                        ) : (
+                          <Users className="h-3.5 w-3.5 text-rust" />
+                        )}
+                        {yieldLabel}
                       </span>
                       {totalTime && (
                         <span className="inline-flex items-center gap-1">

@@ -28,8 +28,10 @@ function initializeSchema(sqlite: Database.Database): void {
     CREATE TABLE IF NOT EXISTS recipes (
       id TEXT PRIMARY KEY,
       share_token TEXT UNIQUE,
+      recipe_type TEXT NOT NULL DEFAULT 'food',
       title TEXT NOT NULL,
       description TEXT,
+      notes TEXT,
       servings REAL NOT NULL DEFAULT 4,
       servings_unit TEXT NOT NULL DEFAULT 'servings',
       prep_time_min INTEGER,
@@ -142,6 +144,20 @@ function initializeSchema(sqlite: Database.Database): void {
       tokenize = 'porter unicode61'
     );
   `)
+
+  // Idempotent additive migrations for existing SQLite databases
+  const recipeColumns = new Set(
+    (
+      sqlite.prepare('PRAGMA table_info(recipes)').all() as Array<{ name: string }>
+    ).map((col) => col.name),
+  )
+  if (!recipeColumns.has('recipe_type')) {
+    sqlite.exec(`ALTER TABLE recipes ADD COLUMN recipe_type TEXT NOT NULL DEFAULT 'food'`)
+  }
+  if (!recipeColumns.has('notes')) {
+    sqlite.exec(`ALTER TABLE recipes ADD COLUMN notes TEXT`)
+  }
+  sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_recipes_recipe_type ON recipes(recipe_type)`)
 
   // Ensure default altitude settings exist (high-altitude mode OFF by default)
   sqlite

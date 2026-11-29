@@ -4,7 +4,7 @@ export const SAMPLE_CORN_CASSEROLE: RecipeInput = {
   recipeType: 'food',
   title: 'Corn Casserole',
   description:
-    'Warm, custardy, golden-edged corn casserole that mixes up in one bowl. A classic holiday table favorite.',
+    'Warm, custardy, golden-edged corn casserole that mixes up in one bowl.',
   servings: 8,
   servingsUnit: 'servings',
   prepTimeMin: 10,
@@ -14,12 +14,12 @@ export const SAMPLE_CORN_CASSEROLE: RecipeInput = {
   scalingNotes: '2× batch fits a 9×13" baking dish — check around 55–65 minutes.',
   altitudeEnabled: true,
   altitudeTempF: 390,
-  altitudeCookTimeNote: '45–55 min (start checking at 42 min)',
+  altitudeCookTimeNote: '45–55 min (start checking at 40 min)',
   altitudeNotes:
     'At 5,300 ft, bake slightly hotter so the edges set nicely without puffing and falling. Add 1–2 tbsp extra sour cream or milk if the batter seems thick.',
   sourceUrl: null,
-  authorName: 'Family Kitchen',
-  tags: ['side-dish', 'holiday', 'vegetarian', 'baking'],
+  authorName: 'Ben',
+  tags: ['side-dish', 'holiday', 'baking'],
   ingredients: [
     {
       sortOrder: 0,
@@ -123,7 +123,7 @@ export const SAMPLE_OVERNIGHT_FRENCH_TOAST: RecipeInput = {
   recipeType: 'food',
   title: 'Overnight French Toast',
   description:
-    'Caramelized brown-sugar-bottomed baked French toast prepped the night before for effortless weekend or holiday mornings. Note: cooking time does not include 8-hour chill time.',
+    'Caramelized brown-sugar-bottomed baked French toast prepped the night before for holiday mornings. Note: cooking time does not include 8-hour chill time.',
   servings: 9,
   servingsUnit: 'servings',
   prepTimeMin: 20,
@@ -471,17 +471,17 @@ export const SAMPLE_PAPRIKAS: RecipeInput = {
     {
       sortOrder: 0,
       sectionHeader: null,
-      body: 'Coat the bottom of a big pot or deep pan with a 3mm layer of sunflower, vegetable, or canola oil over medium heat.',
+      body: 'Coat the bottom of a big pot or deep pan with a layer of sunflower, vegetable, or canola oil over medium heat.',
     },
     {
-      sortOrder: 1,
+      sortOrder: 3,
       sectionHeader: null,
-      body: 'Add 2 spoonfuls of garlic and fry until lightly browned.',
+      body: 'Add the finely chopped white onion and fry until clear and translucent.',
     },
     {
       sortOrder: 2,
       sectionHeader: null,
-      body: 'Add the finely chopped white onion and fry until clear and translucent.',
+      body: 'Add 2 spoonfuls of garlic until fragrant.',
     },
     {
       sortOrder: 3,
@@ -508,7 +508,7 @@ export const SAMPLE_PAPRIKAS: RecipeInput = {
 
 export const SAMPLE_LISAS_MAC_AND_CHEESE: RecipeInput = {
   recipeType: 'food',
-  title: "Lisa's Macaroni and Cheese",
+  title: "Aunt Lisa's Mac and Cheese",
   description:
     'Ultra-creamy baked macaroni and cheese made with cottage cheese, sour cream, and sharp cheddar, topped with paprika and dots of butter.',
   servings: 6,
@@ -517,7 +517,7 @@ export const SAMPLE_LISAS_MAC_AND_CHEESE: RecipeInput = {
   cookTimeMin: 45,
   ovenTempF: 350,
   panSize: '9×9×2" baking dish',
-  scalingNotes: 'I usually double the recipe! (Fits a 9×13" baking dish.)',
+  scalingNotes: 'We usually double the recipe! (Fits a 9×13" baking dish.)',
   altitudeEnabled: false,
   altitudeTempF: null,
   altitudeCookTimeNote: null,
@@ -710,7 +710,7 @@ export const SAMPLE_POMEGRANATE_WHISKEY_SOUR: RecipeInput = {
   altitudeCookTimeNote: null,
   altitudeNotes: null,
   sourceUrl: null,
-  authorName: 'Family Kitchen',
+  authorName: 'Ellie',
   tags: ['cocktail', 'drinks', 'whiskey', 'bourbon', 'fall', 'holiday'],
   ingredients: [
     {
@@ -722,7 +722,7 @@ export const SAMPLE_POMEGRANATE_WHISKEY_SOUR: RecipeInput = {
       weightGrams: 56,
       weightIsEstimated: true,
       name: 'bourbon whiskey',
-      note: '90–100 proof (e.g. Buffalo Trace, Bulleit, Wild Turkey 101); rye or Irish whiskey also work',
+      note: '90–100 proof rye or Irish whiskey also work',
       badge: null,
       altitudeNote: null,
     },

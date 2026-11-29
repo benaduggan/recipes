@@ -630,12 +630,13 @@ export function streamKitchenAssistant(input: {
 }
 
 export function cleanGeneratedChatTitle(raw: string): string {
-  const firstLine = raw.split(/\r?\n/).find((line) => line.trim().length > 0) ?? ''
+  const firstLine = (raw.split(/\r?\n/).find((line) => line.trim().length > 0) ?? '').trim()
   return firstLine
     .replace(/^#+\s*/, '')
     .replace(/[*_`]+/g, '')
-    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .trim()
     .replace(/^title:\s*/i, '')
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
     .replace(/[.!?]+$/, '')
     .replace(/\s+/g, ' ')
     .trim()

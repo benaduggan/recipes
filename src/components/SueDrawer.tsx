@@ -10,12 +10,17 @@ import {
   type UIMessage,
 } from 'ai'
 import {
+  ArrowLeft,
+  BookOpen,
   Check,
   ChefHat,
   Edit3,
   GitFork,
+  History,
   Loader2,
-  RotateCcw,
+  MessageSquare,
+  SquarePen,
+  Trash2,
   X,
 } from 'lucide-react'
 import { useAppContext } from './AppContext'
@@ -25,17 +30,23 @@ import { PromptInput } from './ai-elements/prompt-input'
 import { Reasoning } from './ai-elements/reasoning'
 import { ToolCallCard, type ToolCallState } from './ai-elements/tool'
 import {
-  clearChatThread,
+  clearAllChatThreads,
+  createChatThreadId,
+  deleteChatThread,
+  extractMessagePlainText,
   getChatScopeKey,
   getChefRemixDraftKey,
-  loadChatThread,
-  saveChatThread,
+  getLatestThreadForScope,
+  loadAllChatThreads,
+  updateChatThreadTitle,
+  upsertChatThread,
   type SavedRemixActionState,
+  type SueChatThread,
 } from '@/lib/chat-storage'
 import { AiRemixProposalSchema, type AiRemixProposal, type RecipeType } from '@/lib/types'
 import { formatMultiplier } from '@/lib/scaling'
-import { cn } from '@/lib/utils'
-import { createRecipeFn } from '@/server/fns'
+import { cn, formatRelativeDate } from '@/lib/utils'
+import { createRecipeFn, generateChatTitleAiFn } from '@/server/fns'
 
 const RECIPE_QUICK_PROMPTS = [
   'What are good substitutions if I’m missing an ingredient?',
@@ -74,13 +85,6 @@ function formatMeasureModeLabel(mode: string, isDrink: boolean): string {
   return isDrink ? 'fl oz' : 'Volume'
 }
 
-function getMessagePlainText(msg: UIMessage): string {
-  return msg.parts
-    .filter(isTextUIPart)
-    .map((p) => p.text)
-    .join('')
-}
-
 function formatChatError(err: Error | undefined): string | null {
   if (!err) return null
   const raw = err.message || 'Something went wrong'
@@ -108,6 +112,10 @@ export function SueDrawer() {
   const router = useRouter()
   const location = useLocation()
 
+  const [view, setView] = useState<'chat' | 'history'>('chat')
+  const [threads, setThreads] = useState<SueChatThread[]>([])
+  const [activeThreadId, setActiveThreadId] = useState<string>(() => createChatThreadId())
+  const [loadedThreadId, setLoadedThreadId] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [remixStates, setRemixStates] = useState<Record<string, SavedRemixActionState>>({})
   const [savingProposalId, setSavingProposalId] = useState<string | null>(null)
@@ -119,12 +127,23 @@ export function SueDrawer() {
   authorNameRef.current = authorName
   const pathnameRef = useRef(location.href || location.pathname)
   pathnameRef.current = location.href || location.pathname
+  const lastSignatureRef = useRef<string | null>(null)
+  const attemptedTitleCountRef = useRef<Map<string, number>>(new Map())
 
   const scopeKey = useMemo(() => {
     if (livePageContext?.kind === 'recipe') {
       return getChatScopeKey({ kind: 'recipe', recipeId: livePageContext.recipeId })
     }
     return getChatScopeKey({ kind: 'home' })
+  }, [livePageContext])
+
+  const scopeLabel = useMemo(() => {
+    if (livePageContext?.kind === 'recipe') {
+      return livePageContext.remixLabel
+        ? `${livePageContext.title} (${livePageContext.remixLabel})`
+        : livePageContext.title
+    }
+    return 'Recipe Book'
   }, [livePageContext])
 
   const transport = useMemo(
@@ -141,31 +160,127 @@ export function SueDrawer() {
   )
 
   const { messages, setMessages, sendMessage, status, stop, error, clearError } = useChat({
-    id: scopeKey,
+    id: activeThreadId,
     transport,
   })
 
-  const [loadedScope, setLoadedScope] = useState<string | null>(null)
-  const lastSignatureRef = useRef<string | null>(null)
-
-  // Load page-segmented thread whenever scope changes.
-  // Keeping loadedScope in React state ensures the persistence effect only fires
-  // on the next render *after* the loaded messages/remixStates have committed.
+  // Switch to the most recent thread for the active page scope whenever scope changes
   useEffect(() => {
-    const loaded = loadChatThread(scopeKey)
-    setMessages(loaded.messages)
-    setRemixStates(loaded.remixStates)
+    const all = loadAllChatThreads()
+    setThreads(all)
+    const latest = getLatestThreadForScope(scopeKey, all)
+    setActiveThreadId(latest ? latest.id : createChatThreadId())
+    setView('chat')
+  }, [scopeKey])
+
+  // Hydrate messages & remixStates whenever the activeThreadId changes.
+  // Keeping loadedThreadId in React state guarantees the save effect only runs
+  // on the render *after* the loaded messages have committed.
+  useEffect(() => {
+    const all = loadAllChatThreads()
+    setThreads(all)
+    const target = all.find((t) => t.id === activeThreadId) ?? null
+    setMessages(target?.messages ?? [])
+    setRemixStates(target?.remixStates ?? {})
     setActionError(null)
     clearError()
     lastSignatureRef.current = null
-    setLoadedScope(scopeKey)
-  }, [scopeKey, setMessages, clearError])
+    setLoadedThreadId(activeThreadId)
+  }, [activeThreadId, setMessages, clearError])
 
-  // Persist thread changes back to localStorage
+  // Reset back to chat view when the drawer closes
   useEffect(() => {
-    if (loadedScope !== scopeKey) return
-    saveChatThread(scopeKey, { messages, remixStates })
-  }, [loadedScope, scopeKey, messages, remixStates])
+    if (!chatOpen) setView('chat')
+  }, [chatOpen])
+
+  // Escape in history view returns to chat view
+  useEffect(() => {
+    if (!chatOpen || view !== 'history') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setView('chat')
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [chatOpen, view])
+
+  // Persist thread changes to localStorage (avoiding per-token writes while actively streaming)
+  useEffect(() => {
+    if (loadedThreadId !== activeThreadId) return
+    if (status === 'streaming') return
+    const hasConvo = messages.some((m) => m.role === 'user' || m.role === 'assistant')
+    if (!hasConvo) return
+    const updated = upsertChatThread({
+      id: activeThreadId,
+      scopeKey,
+      scopeLabel,
+      messages,
+      remixStates,
+    })
+    setThreads(updated)
+  }, [loadedThreadId, activeThreadId, status, scopeKey, scopeLabel, messages, remixStates])
+
+  // Automatically generate (and once-refine if first message was very short) a crisp AI chat title
+  useEffect(() => {
+    if (loadedThreadId !== activeThreadId) return
+    if (status !== 'ready' || !aiConfigured) return
+
+    const convoMessages = messages
+      .filter((m): m is UIMessage => m.role === 'user' || m.role === 'assistant')
+      .map((m) => ({
+        role: m.role as 'user' | 'assistant',
+        text: extractMessagePlainText(m).trim(),
+      }))
+      .filter((m) => m.text.length > 0)
+
+    const userMessages = convoMessages.filter((m) => m.role === 'user')
+    const assistantMessages = convoMessages.filter((m) => m.role === 'assistant')
+    if (userMessages.length === 0 || assistantMessages.length === 0) return
+
+    const stored = loadAllChatThreads().find((t) => t.id === activeThreadId)
+    if (!stored) return
+
+    const userCount = userMessages.length
+    const needsInitialTitle = stored.titleSource !== 'ai'
+    const needsRefinement =
+      stored.titleSource === 'ai' &&
+      (stored.titledAtUserCount ?? 1) === 1 &&
+      userCount >= 2 &&
+      userMessages[0].text.length <= 24
+
+    if (!needsInitialTitle && !needsRefinement) return
+
+    const lastAttempted = attemptedTitleCountRef.current.get(activeThreadId) ?? 0
+    if (lastAttempted >= userCount) return
+    attemptedTitleCountRef.current.set(activeThreadId, userCount)
+
+    const targetThreadId = activeThreadId
+    const recipeTitle =
+      livePageContextRef.current?.kind === 'recipe' ? livePageContextRef.current.title : null
+
+    void generateChatTitleAiFn({
+      data: {
+        messages: convoMessages.slice(0, 6).map((m) => ({
+          role: m.role,
+          text: m.text.slice(0, 1000),
+        })),
+        recipeTitle,
+      },
+    })
+      .then(({ title }) => {
+        if (!title) return
+        const nextThreads = updateChatThreadTitle(targetThreadId, title, {
+          titleSource: 'ai',
+          titledAtUserCount: userCount,
+        })
+        setThreads(nextThreads)
+      })
+      .catch(() => {
+        // Fallback title derived from the user's prompt remains in place
+      })
+  }, [loadedThreadId, activeThreadId, status, aiConfigured, messages])
 
   // Detect live recipe context changes (multiplier / unit mode / high altitude) mid-thread
   useEffect(() => {
@@ -215,13 +330,36 @@ export function SueDrawer() {
     [isBusy, clearError, sendMessage],
   )
 
-  const handleClear = () => {
+  const handleNewChat = () => {
     stop()
-    clearChatThread(scopeKey)
-    setMessages([])
-    setRemixStates({})
+    setActiveThreadId(createChatThreadId())
+    setView('chat')
     setActionError(null)
     clearError()
+  }
+
+  const handleSelectHistoryThread = (threadId: string) => {
+    if (threadId !== activeThreadId) {
+      stop()
+      setActiveThreadId(threadId)
+    }
+    setView('chat')
+  }
+
+  const handleDeleteHistoryThread = (threadId: string) => {
+    const remaining = deleteChatThread(threadId)
+    setThreads(remaining)
+    if (threadId === activeThreadId) {
+      stop()
+      setActiveThreadId(createChatThreadId())
+    }
+  }
+
+  const handleClearAllHistory = () => {
+    if (!window.confirm('Clear all saved Sue chat history on this device?')) return
+    stop()
+    setThreads(clearAllChatThreads())
+    setActiveThreadId(createChatThreadId())
   }
 
   const handleInternalNavigate = useCallback(
@@ -400,12 +538,29 @@ export function SueDrawer() {
 
   const displayError = actionError || formatChatError(error)
   const hasAssistantReply = messages.some((m) => m.role === 'assistant')
+  const activeThread = useMemo(
+    () => threads.find((t) => t.id === activeThreadId) ?? null,
+    [threads, activeThreadId],
+  )
+  const { currentScopeThreads, otherScopeThreads } = useMemo(() => {
+    if (livePageContext?.kind !== 'recipe') {
+      return { currentScopeThreads: [] as SueChatThread[], otherScopeThreads: threads }
+    }
+    const mine: SueChatThread[] = []
+    const others: SueChatThread[] = []
+    for (const t of threads) {
+      if (t.scopeKey === scopeKey) mine.push(t)
+      else others.push(t)
+    }
+    return { currentScopeThreads: mine, otherScopeThreads: others }
+  }, [threads, scopeKey, livePageContext])
+
   const scrollTrigger = useMemo(
     () =>
-      `${chatOpen ? '1' : '0'}:${messages.length}:${status}:${
+      `${chatOpen ? '1' : '0'}:${view}:${activeThreadId}:${messages.length}:${status}:${
         messages[messages.length - 1]?.parts.length ?? 0
-      }:${getMessagePlainText(messages[messages.length - 1] ?? { id: '', role: 'assistant', parts: [] }).length}`,
-    [chatOpen, messages, status],
+      }:${extractMessagePlainText(messages[messages.length - 1] ?? { id: '', role: 'assistant', parts: [] }).length}`,
+    [chatOpen, view, activeThreadId, messages, status],
   )
 
   return (
@@ -432,44 +587,191 @@ export function SueDrawer() {
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b border-border-warm bg-cream/85 px-4 py-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-espresso text-butter">
-              <ChefHat className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-baseline gap-1.5">
-                <span className="font-display text-base font-semibold text-espresso">Sue</span>
-                <span className="text-[11px] font-medium text-espresso-muted">Sous-Chef</span>
+          {view === 'history' ? (
+            <>
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setView('chat')}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-espresso-soft transition hover:bg-cream-deep hover:text-espresso"
+                  aria-label="Back to chat"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Back
+                </button>
+                <div className="h-4 w-px bg-border-warm" />
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate font-display text-base font-semibold text-espresso">
+                    Chat History
+                  </span>
+                  {threads.length > 0 && (
+                    <span className="rounded-full bg-cream-deep px-2 py-0.5 text-[11px] font-semibold text-espresso-muted">
+                      {threads.length}
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="truncate text-[11px] font-medium text-espresso-muted">
-                {contextSummary}
-              </div>
-            </div>
-          </div>
 
-          <div className="flex shrink-0 items-center gap-1">
-            {messages.length > 0 && (
-              <button
-                type="button"
-                onClick={handleClear}
-                title="New Chat / Clear thread"
-                className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-espresso-soft hover:bg-cream-deep hover:text-espresso"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                New Chat
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setChatOpen(false)}
-              className="cursor-pointer rounded-lg p-1.5 text-espresso-muted hover:bg-cream-deep hover:text-espresso"
-              aria-label="Close Sue"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleNewChat}
+                  title="Start a new chat"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rust transition hover:bg-rust-soft"
+                >
+                  <SquarePen className="h-3.5 w-3.5" />
+                  New
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChatOpen(false)}
+                  className="cursor-pointer rounded-lg p-1.5 text-espresso-muted hover:bg-cream-deep hover:text-espresso"
+                  aria-label="Close Sue"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-espresso text-butter">
+                  <ChefHat className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="font-display text-base font-semibold text-espresso">Sue</span>
+                    <span className="text-[11px] font-medium text-espresso-muted">Sous-Chef</span>
+                  </div>
+                  <div
+                    className="truncate text-[11px] font-medium text-espresso-muted"
+                    title={activeThread?.title || contextSummary}
+                  >
+                    {activeThread?.title && activeThread.titleSource === 'ai'
+                      ? activeThread.title
+                      : contextSummary}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setView('history')}
+                  title="Chat history"
+                  aria-label="Chat history"
+                  className="cursor-pointer rounded-lg p-1.5 text-espresso-soft transition hover:bg-cream-deep hover:text-espresso"
+                >
+                  <History className="h-4 w-4" />
+                </button>
+                {messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleNewChat}
+                    title="Start a new chat"
+                    aria-label="Start a new chat"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-espresso-soft transition hover:bg-cream-deep hover:text-espresso"
+                  >
+                    <SquarePen className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">New</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setChatOpen(false)}
+                  className="cursor-pointer rounded-lg p-1.5 text-espresso-muted hover:bg-cream-deep hover:text-espresso"
+                  aria-label="Close Sue"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
+        {view === 'history' ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="thin-scroll flex-1 space-y-4 overflow-y-auto px-4 py-4">
+              {threads.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border-warm bg-cream/40 px-5 py-12 text-center">
+                  <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-butter-soft text-rust">
+                    <History className="h-5 w-5" />
+                  </div>
+                  <p className="font-display text-base font-semibold text-espresso">
+                    No saved chats yet
+                  </p>
+                  <p className="mt-1 max-w-xs text-xs leading-relaxed text-espresso-muted">
+                    Ask Sue a question and your conversation will automatically be titled and saved
+                    here.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setView('chat')}
+                    className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-rust px-4 py-2 text-xs font-semibold text-paper transition hover:bg-rust-dark"
+                  >
+                    Start chatting
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {currentScopeThreads.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
+                        This Recipe
+                      </div>
+                      <div className="space-y-2">
+                        {currentScopeThreads.map((thread) => (
+                          <ChatHistoryRow
+                            key={thread.id}
+                            thread={thread}
+                            isActive={thread.id === activeThreadId}
+                            onSelect={() => handleSelectHistoryThread(thread.id)}
+                            onDelete={() => handleDeleteHistoryThread(thread.id)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {otherScopeThreads.length > 0 && (
+                    <div className="space-y-2">
+                      {currentScopeThreads.length > 0 && (
+                        <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
+                          Other Chats
+                        </div>
+                      )}
+                      <div className="space-y-2">
+                        {otherScopeThreads.map((thread) => (
+                          <ChatHistoryRow
+                            key={thread.id}
+                            thread={thread}
+                            isActive={thread.id === activeThreadId}
+                            onSelect={() => handleSelectHistoryThread(thread.id)}
+                            onDelete={() => handleDeleteHistoryThread(thread.id)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {threads.length > 1 && (
+              <div className="flex items-center justify-between border-t border-border-warm bg-cream/55 px-4 py-2.5 text-[11px] text-espresso-muted">
+                <span>Saved privately on this device</span>
+                <button
+                  type="button"
+                  onClick={handleClearAllHistory}
+                  className="cursor-pointer font-semibold text-espresso-soft transition hover:text-rust"
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
         {/* Messages */}
         <Conversation scrollTrigger={scrollTrigger}>
           {!aiConfigured && (
@@ -515,7 +817,7 @@ export function SueDrawer() {
           {/* Conversation messages */}
           {messages.map((msg, msgIndex) => {
             if (msg.role === 'system') {
-              const label = getMessagePlainText(msg)
+              const label = extractMessagePlainText(msg)
               if (!label) return null
               return (
                 <div key={msg.id} className="flex justify-center py-1">
@@ -527,7 +829,7 @@ export function SueDrawer() {
             }
 
             if (msg.role === 'user') {
-              const text = getMessagePlainText(msg)
+              const text = extractMessagePlainText(msg)
               return (
                 <Message key={msg.id} from="user">
                   <MessageContent from="user">{text}</MessageContent>
@@ -761,7 +1063,73 @@ export function SueDrawer() {
             ) : undefined
           }
         />
+          </>
+        )}
       </aside>
     </>
+  )
+}
+
+function ChatHistoryRow({
+  thread,
+  isActive,
+  onSelect,
+  onDelete,
+}: {
+  thread: SueChatThread
+  isActive: boolean
+  onSelect: () => void
+  onDelete: () => void
+}) {
+  const msgCount = thread.messages.filter(
+    (m) => m.role === 'user' || m.role === 'assistant',
+  ).length
+
+  return (
+    <div
+      className={cn(
+        'group flex items-start gap-2 rounded-2xl border p-3 transition',
+        isActive
+          ? 'border-rust/45 bg-butter-soft/45'
+          : 'border-border-warm bg-cream/40 hover:border-rust/35 hover:bg-cream/80',
+      )}
+    >
+      <button
+        type="button"
+        onClick={onSelect}
+        className="min-w-0 flex-1 cursor-pointer text-left focus:outline-none"
+      >
+        <div className="flex items-center gap-2">
+          <span className="truncate text-sm font-semibold text-espresso">{thread.title}</span>
+          {isActive && (
+            <span className="shrink-0 rounded-full bg-rust px-2 py-0.5 text-[10px] font-semibold text-paper">
+              Current
+            </span>
+          )}
+        </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-espresso-muted">
+          <span className="inline-flex max-w-[180px] items-center gap-1 truncate rounded-full bg-paper px-2 py-0.5 font-medium text-espresso-soft ring-1 ring-border-warm/80">
+            <BookOpen className="h-2.5 w-2.5 shrink-0 text-rust" />
+            <span className="truncate">{thread.scopeLabel}</span>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <MessageSquare className="h-2.5 w-2.5" />
+            {msgCount}
+          </span>
+          <span>·</span>
+          <span>{formatRelativeDate(thread.updatedAt)}</span>
+        </div>
+      </button>
+
+      <button
+        type="button"
+        onClick={onDelete}
+        title="Delete chat"
+        aria-label={`Delete chat "${thread.title}"`}
+        className="shrink-0 cursor-pointer rounded-lg p-1.5 text-espresso-muted/70 transition hover:bg-rust-soft hover:text-rust"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </div>
   )
 }

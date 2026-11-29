@@ -77,7 +77,7 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
     expect(sourCreamMatches.map((r) => r.id)).toContain(created.id)
 
     // Multi-tag AND filter
-    expect(listRecipes({ tags: ['holiday', 'vegetarian'] }).map((r) => r.id)).toContain(
+    expect(listRecipes({ tags: ['holiday', 'baking'] }).map((r) => r.id)).toContain(
       created.id,
     )
     expect(listRecipes({ tags: ['holiday', 'nonexistent'] })).toHaveLength(0)

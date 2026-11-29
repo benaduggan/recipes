@@ -474,7 +474,7 @@ export const SAMPLE_PAPRIKAS: RecipeInput = {
       body: 'Coat the bottom of a big pot or deep pan with a layer of sunflower, vegetable, or canola oil over medium heat.',
     },
     {
-      sortOrder: 3,
+      sortOrder: 1,
       sectionHeader: null,
       body: 'Add the finely chopped white onion and fry until clear and translucent.',
     },

@@ -2,20 +2,14 @@ import React from 'react'
 import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { RecipeEditor } from '@/components/RecipeEditor'
-import {
-  createRecipeFn,
-  getSettingsPageDataFn,
-  listTagsFn,
-} from '@/server/fns'
+import { createRecipeFn, getAppSettingsFn, listTagsFn } from '@/server/fns'
+import { uploadPendingPhotos } from '@/lib/uploads'
 import type { RecipeInput } from '@/lib/types'
 
 export const Route = createFileRoute('/_app/recipes/new')({
   loader: async () => {
-    const [tags, settingsData] = await Promise.all([
-      listTagsFn(),
-      getSettingsPageDataFn(),
-    ])
-    return { tags, settings: settingsData.settings }
+    const [tags, settings] = await Promise.all([listTagsFn(), getAppSettingsFn()])
+    return { tags, settings }
   },
   component: NewRecipePage,
 })
@@ -30,16 +24,7 @@ function NewRecipePage() {
     pendingPhotos: Array<{ file: File; setAsHero: boolean }>,
   ) => {
     const created = await createRecipeFn({ data: input })
-
-    // Upload any queued photos right after creating the recipe
-    for (const item of pendingPhotos) {
-      const fd = new FormData()
-      fd.append('file', item.file)
-      fd.append('recipeId', created.id)
-      fd.append('uploadedBy', input.authorName)
-      fd.append('setAsHero', String(item.setAsHero))
-      await fetch('/api/uploads', { method: 'POST', body: fd })
-    }
+    await uploadPendingPhotos(created.id, input.authorName, pendingPhotos)
 
     router.clearCache()
     await navigate({ to: '/recipes/$recipeId', params: { recipeId: created.id } })

@@ -4,13 +4,14 @@ import { ArrowLeft, GitFork } from 'lucide-react'
 import { z } from 'zod'
 import { useAppContext } from '@/components/AppContext'
 import { RecipeEditor, type RecipeEditorInitialData } from '@/components/RecipeEditor'
-import { formatIngredientForDisplay } from '@/lib/density'
+import { buildLiveRecipeContext, getChefRemixDraftKey } from '@/lib/chat-storage'
+import { uploadPendingPhotos } from '@/lib/uploads'
 import { createRecipeFn, getRecipeFamilyFn, listTagsFn } from '@/server/fns'
 import type { AiRemixProposal, RecipeInput } from '@/lib/types'
 
 const RemixSearchSchema = z.object({
-  from: z.string().optional(),
-  draft: z.string().optional(),
+  from: z.string().optional().catch(undefined),
+  draft: z.string().optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_app/recipes/$recipeId_/remix')({
@@ -27,10 +28,6 @@ export const Route = createFileRoute('/_app/recipes/$recipeId_/remix')({
   },
   component: RemixRecipePage,
 })
-
-export function getChefRemixDraftKey(rootRecipeId: string): string {
-  return `chef:remix-draft:${rootRecipeId}`
-}
 
 function RemixRecipePage() {
   const { bundle, settings, tags } = Route.useLoaderData()
@@ -53,62 +50,18 @@ function RemixRecipePage() {
       setLivePageContext(null)
       return
     }
-    const sourceIsRemix = sourceRecipe.id !== rootRecipe.id
-    setLivePageContext({
-      kind: 'recipe',
-      recipeId: sourceRecipe.id,
-      rootRecipeId: rootRecipe.id,
-      remixLabel: sourceIsRemix
-        ? sourceRecipe.remixLabel || `${sourceRecipe.createdBy}'s Remix`
-        : null,
-      remixNote: sourceIsRemix ? sourceRecipe.remixNote : null,
-      recipeType: sourceRecipe.recipeType,
-      title: sourceRecipe.title,
-      description: sourceRecipe.description,
-      notes: sourceRecipe.notes,
-      tags: sourceRecipe.tags.map((t) => t.name),
-      remixes: remixes.map((r) => ({
-        id: r.id,
-        remixLabel: r.remixLabel,
-        remixNote: r.remixNote,
-      })),
-      baseServings: sourceRecipe.servings,
-      servingsUnit: sourceRecipe.servingsUnit,
-      multiplier: 1,
-      measureMode: 'volume',
-      highAltitude: false,
-      altitudeFt: settings.defaultAltitudeFt,
-      ovenTempF: sourceRecipe.ovenTempF,
-      altitudeTempF: sourceRecipe.altitudeTempF,
-      prepTimeMin: sourceRecipe.prepTimeMin,
-      cookTimeMin: sourceRecipe.cookTimeMin,
-      panSize: sourceRecipe.panSize,
-      scalingNotes: sourceRecipe.scalingNotes,
-      altitudeCookTimeNote: sourceRecipe.altitudeCookTimeNote,
-      altitudeNotes: sourceRecipe.altitudeNotes,
-      ingredients: sourceRecipe.ingredients.map((ing) => {
-        const fmt = formatIngredientForDisplay(ing, 1, 'volume', {
-          recipeType: sourceRecipe.recipeType,
-        })
-        return {
-          display: [fmt.amountText, fmt.nameText].filter(Boolean).join(' '),
-          name: ing.name,
-          note: ing.note,
-          altitudeNote: ing.altitudeNote,
-          sectionHeader: ing.sectionHeader,
-        }
+    setLivePageContext(
+      buildLiveRecipeContext({
+        rootRecipe,
+        activeRecipe: sourceRecipe,
+        remixes,
+        sharedComments,
+        multiplier: 1,
+        measureMode: 'volume',
+        highAltitude: false,
+        altitudeFt: settings.defaultAltitudeFt,
       }),
-      steps: sourceRecipe.steps.map((s, idx) => ({
-        number: idx + 1,
-        sectionHeader: s.sectionHeader,
-        body: s.body,
-      })),
-      recentComments: sharedComments.slice(-8).map((c) => ({
-        authorName: c.authorName,
-        body: c.recipeLabel ? `[${c.recipeLabel}] ${c.body}` : c.body,
-        createdAt: c.createdAt,
-      })),
-    })
+    )
 
     return () => setLivePageContext(null)
   }, [rootRecipe, sourceRecipe, remixes, sharedComments, settings.defaultAltitudeFt, setLivePageContext])
@@ -220,14 +173,7 @@ function RemixRecipePage() {
       },
     })
 
-    for (const item of pendingPhotos) {
-      const fd = new FormData()
-      fd.append('file', item.file)
-      fd.append('recipeId', created.id)
-      fd.append('uploadedBy', input.authorName)
-      fd.append('setAsHero', String(item.setAsHero))
-      await fetch('/api/uploads', { method: 'POST', body: fd })
-    }
+    await uploadPendingPhotos(created.id, input.authorName, pendingPhotos)
 
     if (typeof window !== 'undefined') {
       try {

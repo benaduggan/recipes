@@ -339,6 +339,12 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
       remixLabel: "Ben's Brown Butter",
     })
 
+    // Tag-only filter matching BOTH root and remix should NOT mark root as matchedRemix
+    const tagMatches = listRecipes({ tags: ['holiday'] })
+    const rootTagCard = tagMatches.find((r) => r.id === root.id)
+    expect(rootTagCard).toBeDefined()
+    expect(rootTagCard?.matchedRemix).toBeNull()
+
     // Shared family comments include both Original and Remix comments tagged with remixLabel
     createComment({ recipeId: root.id, authorName: 'Mom', body: 'Classic holiday favorite!' })
     createComment({ recipeId: remix1.id, authorName: 'Ben', body: 'Shallots were amazing.' })
@@ -361,5 +367,72 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
     const sibling = getRecipeById(remix2.id)
     expect(promoted?.parentRecipeId).toBeNull()
     expect(sibling?.parentRecipeId).toBe(remix1.id)
+  })
+
+  it('ranks FTS5 title matches above description matches, scopes comment photos, and promotes orphaned restored remixes', () => {
+    const descMatch = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      title: 'Savory Skillet Bake',
+      description: 'Tastes amazing with cardamombuzz spice and cardamombuzz glaze.',
+      authorName: 'Ben',
+    })
+    const titleMatch = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      title: 'Cardamombuzz Sweet Rolls',
+      description: 'Soft breakfast rolls.',
+      authorName: 'Ben',
+    })
+    const ftsRanked = listRecipes({ q: 'cardamombuzz' })
+    expect(ftsRanked[0]?.id).toBe(titleMatch.id)
+    expect(ftsRanked[1]?.id).toBe(descMatch.id)
+
+    // createComment ignores photoIds belonging to another recipe
+    const foreignPhoto = addPhotoRecord({
+      recipeId: titleMatch.id,
+      filePath: '2026-11/foreign.webp',
+      thumbPath: '2026-11/foreign-thumb.webp',
+      uploadedBy: 'Ben',
+      setAsHero: true,
+    })
+    const c = createComment({
+      recipeId: descMatch.id,
+      authorName: 'Alex',
+      body: 'Attempting cross-recipe photo attach',
+      photoIds: [foreignPhoto.id],
+    })
+    expect(c.photos).toHaveLength(0)
+
+    // Shared remix can serve parent's promoted-comment hero photo
+    const parentComment = createComment({
+      recipeId: titleMatch.id,
+      authorName: 'Ben',
+      body: 'Fresh from the oven',
+    })
+    const parentCommentPhoto = addPhotoRecord({
+      recipeId: titleMatch.id,
+      commentId: parentComment.id,
+      filePath: '2026-11/promoted-hero.webp',
+      thumbPath: '2026-11/promoted-hero-thumb.webp',
+      uploadedBy: 'Ben',
+    })
+    promotePhotoToHero(titleMatch.id, parentCommentPhoto.id)
+
+    const childRemix = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      parentRecipeId: titleMatch.id,
+      remixLabel: 'Orange Glaze',
+      remixNote: 'Adds orange zest to the icing.',
+      title: 'Cardamombuzz Sweet Rolls',
+      authorName: 'Alex',
+    })
+    const remixToken = generateShareToken(childRemix.id)
+    expect(getScopedSharePhoto(remixToken, parentCommentPhoto.id)?.id).toBe(parentCommentPhoto.id)
+
+    // Soft-delete remix, then soft-delete parent, then restore remix -> promotes to visible root
+    softDeleteRecipe(childRemix.id, 'Alex')
+    softDeleteRecipe(titleMatch.id, 'Ben')
+    const restoredOrphan = restoreDeletedRecipe(childRemix.id)
+    expect(restoredOrphan.parentRecipeId).toBeNull()
+    expect(listRecipes({}).some((r) => r.id === childRemix.id)).toBe(true)
   })
 })

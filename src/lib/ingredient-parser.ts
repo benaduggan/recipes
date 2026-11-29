@@ -1,5 +1,6 @@
 import type { RecipeType } from './types'
 import { lookupGramsPerCup, resolveBaseWeightGrams } from './density'
+import { normalizeUnicodeFractions, parseKitchenQuantity } from './scaling'
 
 export interface ParsedIngredientLine {
   quantity: number | null
@@ -9,18 +10,6 @@ export interface ParsedIngredientLine {
   weightIsEstimated: boolean
   name: string
   note: string | null
-}
-
-const UNICODE_FRACTIONS: Record<string, string> = {
-  '⅛': '1/8',
-  '¼': '1/4',
-  '⅓': '1/3',
-  '⅜': '3/8',
-  '½': '1/2',
-  '⅝': '5/8',
-  '⅔': '2/3',
-  '¾': '3/4',
-  '⅞': '7/8',
 }
 
 const KNOWN_UNITS = new Set([
@@ -195,45 +184,6 @@ const UNIT_CANONICAL: Record<string, string> = {
   shots: 'shot',
 }
 
-function normalizeFractions(input: string): string {
-  let out = input
-  for (const [sym, ascii] of Object.entries(UNICODE_FRACTIONS)) {
-    // Handle "1½" -> "1 1/2"
-    out = out.replace(new RegExp(`(\\d)${sym}`, 'g'), `$1 ${ascii}`)
-    out = out.replace(new RegExp(sym, 'g'), ascii)
-  }
-  return out
-}
-
-function parseNumberToken(token: string): number | null {
-  const trimmed = token.trim()
-  if (!trimmed) return null
-
-  // Mixed number: "1 1/2"
-  const mixed = trimmed.match(/^(\d+)\s+(\d+)\/(\d+)$/)
-  if (mixed) {
-    const whole = Number(mixed[1])
-    const num = Number(mixed[2])
-    const den = Number(mixed[3])
-    if (den > 0) return whole + num / den
-  }
-
-  // Simple fraction: "3/4"
-  const frac = trimmed.match(/^(\d+)\/(\d+)$/)
-  if (frac) {
-    const num = Number(frac[1])
-    const den = Number(frac[2])
-    if (den > 0) return num / den
-  }
-
-  // Plain decimal / integer
-  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
-    return Number(trimmed)
-  }
-
-  return null
-}
-
 /**
  * Quick-add parser: splits e.g. "4 tbsp unsalted butter, melted"
  * into structured { quantity, quantityMax, unit, weightGrams, name, note }.
@@ -243,7 +193,7 @@ export function parseIngredientLine(
   rawLine: string,
   options?: { recipeType?: RecipeType },
 ): ParsedIngredientLine {
-  let text = normalizeFractions(rawLine.trim().replace(/^[-•*]\s*/, ''))
+  let text = normalizeUnicodeFractions(rawLine.trim().replace(/^[-•*]\s*/, ''))
 
   let quantity: number | null = null
   let quantityMax: number | null = null
@@ -256,13 +206,13 @@ export function parseIngredientLine(
   )
 
   if (rangeMatch) {
-    quantity = parseNumberToken(rangeMatch[1])
-    quantityMax = parseNumberToken(rangeMatch[2])
+    quantity = parseKitchenQuantity(rangeMatch[1])
+    quantityMax = parseKitchenQuantity(rangeMatch[2])
     text = rangeMatch[3].trim()
   } else {
     const singleMatch = text.match(new RegExp(`^(${numPattern})\\s+(.*)$`))
     if (singleMatch) {
-      quantity = parseNumberToken(singleMatch[1])
+      quantity = parseKitchenQuantity(singleMatch[1])
       text = singleMatch[2].trim()
     }
   }

@@ -82,6 +82,9 @@ function RecipeHistoryPage() {
     )
   }
 
+  const backParams = { recipeId: recipe.parentRecipeId ?? recipe.id }
+  const backSearch = recipe.parentRecipeId ? { remix: recipe.id } : {}
+
   const handleRestore = async (revisionId: string) => {
     const name = await ensureAuthorName('Sign your name to restore this version')
     if (!name) return
@@ -93,7 +96,7 @@ function RecipeHistoryPage() {
         data: { recipeId: recipe.id, revisionId, authorName: name },
       })
       router.clearCache()
-      await navigate({ to: '/recipes/$recipeId', params: { recipeId: recipe.id } })
+      await navigate({ to: '/recipes/$recipeId', params: backParams, search: backSearch })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to restore version')
       setRestoringId(null)
@@ -105,11 +108,12 @@ function RecipeHistoryPage() {
       <div>
         <Link
           to="/recipes/$recipeId"
-          params={{ recipeId: recipe.id }}
+          params={backParams}
+          search={backSearch}
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-espresso-muted hover:text-rust"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Back to {recipe.title}
+          Back to {recipe.remixLabel ? `${recipe.title} (${recipe.remixLabel})` : recipe.title}
         </Link>
         <div className="mt-1 flex items-center gap-2.5">
           <History className="h-6 w-6 text-rust" />

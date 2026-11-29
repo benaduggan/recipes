@@ -1,12 +1,18 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { isAllowedImageMime, MAX_UPLOAD_BYTES, processAndSaveImage } from '@/server/media'
-import { addPhotoRecord, getRecipeById } from '@/server/recipes'
+import {
+  deleteUploadFiles,
+  isAllowedImageMime,
+  MAX_UPLOAD_BYTES,
+  processAndSaveImage,
+} from '@/server/media'
+import { addPhotoRecord, commentBelongsToRecipe, getRecipeById } from '@/server/recipes'
 import { resolveAuthorName } from '@/server/identity'
 
 export const Route = createFileRoute('/api/uploads/')({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        let savedPaths: { filePath: string; thumbPath: string } | null = null
         try {
           const formData = await request.formData()
           const file = formData.get('file')
@@ -46,9 +52,17 @@ export const Route = createFileRoute('/api/uploads/')({
             return Response.json({ error: 'Recipe not found' }, { status: 404 })
           }
 
+          if (commentId && !commentBelongsToRecipe(commentId, recipeId)) {
+            return Response.json(
+              { error: 'Comment not found for this recipe' },
+              { status: 404 },
+            )
+          }
+
           const arrayBuffer = await file.arrayBuffer()
           const buffer = Buffer.from(arrayBuffer)
           const processed = await processAndSaveImage(buffer)
+          savedPaths = { filePath: processed.filePath, thumbPath: processed.thumbPath }
 
           const photo = addPhotoRecord({
             recipeId,
@@ -62,6 +76,9 @@ export const Route = createFileRoute('/api/uploads/')({
 
           return Response.json({ photo }, { status: 201 })
         } catch (err) {
+          if (savedPaths) {
+            await deleteUploadFiles(savedPaths.filePath, savedPaths.thumbPath)
+          }
           console.error('[upload] Error processing image:', err)
           return Response.json(
             { error: err instanceof Error ? err.message : 'Failed to upload photo' },

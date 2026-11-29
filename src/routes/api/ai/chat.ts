@@ -84,6 +84,7 @@ export const Route = createFileRoute('/api/ai/chat')({
             messages: modelMessages,
             pageContext,
             globalContext,
+            tools,
           })
 
           return result.toUIMessageStreamResponse({

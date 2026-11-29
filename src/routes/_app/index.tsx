@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import {
   Clock,
@@ -29,10 +29,10 @@ const MAX_VISIBLE_TAGS = 8
 type TypeFilter = 'all' | RecipeType
 
 const HomeSearchSchema = z.object({
-  q: z.string().optional(),
-  tag: z.string().optional(),
-  type: z.enum(['all', 'food', 'drink']).optional(),
-  sort: z.enum(['recent', 'alpha']).optional(),
+  q: z.string().optional().catch(undefined),
+  tag: z.string().optional().catch(undefined),
+  type: z.enum(['all', 'food', 'drink']).optional().catch(undefined),
+  sort: z.enum(['recent', 'alpha']).optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_app/')({
@@ -90,7 +90,7 @@ function HomePage() {
     }
   }, [searchParams.type])
 
-  // Populate Sue home context
+  // Populate Sue home context once on mount
   useEffect(() => {
     let active = true
     getHomeAiContextFn()
@@ -101,10 +101,18 @@ function HomePage() {
     return () => {
       active = false
     }
-  }, [setLivePageContext, recipes.length])
+  }, [setLivePageContext])
 
-  // Instant FTS5 search, type filter & multi-tag filter
+  // Instant FTS5 search, type filter & multi-tag filter (skip redundant initial mount fetch
+  // already served by route loader, and guard against out-of-order responses).
+  const isFirstSearchEffectRef = useRef(true)
+  const searchReqIdRef = useRef(0)
   useEffect(() => {
+    if (isFirstSearchEffectRef.current) {
+      isFirstSearchEffectRef.current = false
+      return
+    }
+    const reqId = ++searchReqIdRef.current
     const timer = setTimeout(async () => {
       setLoading(true)
       try {
@@ -116,10 +124,13 @@ function HomePage() {
             sort,
           },
         })
+        if (reqId !== searchReqIdRef.current) return
         setRecipes(res.recipes)
         setAllTags(res.allTags)
       } finally {
-        setLoading(false)
+        if (reqId === searchReqIdRef.current) {
+          setLoading(false)
+        }
       }
     }, 140)
     return () => clearTimeout(timer)

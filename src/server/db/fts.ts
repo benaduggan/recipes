@@ -99,16 +99,6 @@ export function syncRecipeFts(sqlite: Database.Database, recipeId: string): void
     .run(recipe.id, recipe.title, descText, ingredientsText, stepsText, tagsText)
 }
 
-export function rebuildAllFts(sqlite: Database.Database): void {
-  sqlite.exec('DELETE FROM recipes_fts')
-  const ids = sqlite
-    .prepare('SELECT id FROM recipes WHERE deleted_at IS NULL')
-    .all() as Array<{ id: string }>
-  for (const row of ids) {
-    syncRecipeFts(sqlite, row.id)
-  }
-}
-
 export function searchRecipeIdsFts(
   sqlite: Database.Database,
   rawQuery: string,
@@ -116,9 +106,11 @@ export function searchRecipeIdsFts(
   const ftsQuery = buildFtsQuery(rawQuery)
   if (!ftsQuery) return []
 
+  // recipes_fts has 6 columns: recipe_id (UNINDEXED), title, description, ingredients_text, steps_text, tags_text.
+  // UNINDEXED columns still occupy a positional weight slot in SQLite FTS5 bm25().
   const rows = sqlite
     .prepare(
-      `SELECT recipe_id, bm25(recipes_fts, 10.0, 3.0, 6.0, 2.0, 5.0) AS rank
+      `SELECT recipe_id, bm25(recipes_fts, 0.0, 10.0, 3.0, 6.0, 2.0, 5.0) AS rank
        FROM recipes_fts
        WHERE recipes_fts MATCH ?
        ORDER BY rank ASC

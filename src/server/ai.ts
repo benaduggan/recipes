@@ -1,5 +1,5 @@
 import { createOpenRouter } from '@openrouter/ai-sdk-provider'
-import { generateObject, stepCountIs, streamText, tool, type ModelMessage } from 'ai'
+import { generateObject, generateText, stepCountIs, streamText, tool, type ModelMessage } from 'ai'
 import { z } from 'zod'
 import {
   getAiModel,
@@ -9,7 +9,6 @@ import {
 } from './env'
 import {
   createFeedback,
-  getRecipeById,
   getRecipeFamilyBundle,
   listRecipes,
   type AiLibrarySnapshot,
@@ -456,48 +455,7 @@ export function createKitchenAssistantTools(input: {
       execute: async ({ recipeId, remixId }) => {
         const bundle = getRecipeFamilyBundle(recipeId, remixId)
         if (!bundle) {
-          const single = getRecipeById(recipeId)
-          if (!single) {
-            return { found: false as const, error: `Recipe "${recipeId}" was not found.` }
-          }
-          return {
-            found: true as const,
-            id: single.id,
-            rootRecipeId: single.parentRecipeId ?? single.id,
-            url: `/recipes/${single.parentRecipeId ?? single.id}`,
-            title: single.title,
-            recipeType: single.recipeType,
-            remixLabel: single.remixLabel,
-            remixNote: single.remixNote,
-            description: single.description,
-            notes: single.notes,
-            servings: `${single.servings} ${single.servingsUnit}`,
-            prepTimeMin: single.prepTimeMin,
-            cookTimeMin: single.cookTimeMin,
-            ovenTempF: single.ovenTempF,
-            panSize: single.panSize,
-            scalingNotes: single.scalingNotes,
-            altitudeEnabled: single.altitudeEnabled,
-            altitudeTempF: single.altitudeTempF,
-            altitudeCookTimeNote: single.altitudeCookTimeNote,
-            altitudeNotes: single.altitudeNotes,
-            tags: single.tags.map((t) => t.name),
-            ingredients: single.ingredients.map((ing) => {
-              const fmt = formatIngredientForDisplay(ing, 1, 'volume', {
-                recipeType: single.recipeType,
-              })
-              return [fmt.amountText, fmt.nameText, ing.note ? `(${ing.note})` : '']
-                .filter(Boolean)
-                .join(' ')
-            }),
-            steps: single.steps.map((s, idx) => `${idx + 1}. ${s.body}`),
-            remixes: [],
-            recentComments: single.comments.slice(-6).map((c) => ({
-              authorName: c.authorName,
-              body: c.body,
-              createdAt: c.createdAt,
-            })),
-          }
+          return { found: false as const, error: `Recipe "${recipeId}" was not found.` }
         }
 
         const r = bundle.activeRecipe
@@ -651,13 +609,16 @@ export function streamKitchenAssistant(input: {
   messages: ModelMessage[]
   pageContext: LivePageContext | null
   globalContext: KitchenAssistantGlobalContext
+  tools?: ReturnType<typeof createKitchenAssistantTools>
 }) {
   const model = getOpenRouterModel()
   const system = buildKitchenAssistantSystemPrompt(input.pageContext, input.globalContext)
-  const tools = createKitchenAssistantTools({
-    pageContext: input.pageContext,
-    globalContext: input.globalContext,
-  })
+  const tools =
+    input.tools ??
+    createKitchenAssistantTools({
+      pageContext: input.pageContext,
+      globalContext: input.globalContext,
+    })
 
   return streamText({
     model,
@@ -666,4 +627,41 @@ export function streamKitchenAssistant(input: {
     tools,
     stopWhen: stepCountIs(5),
   })
+}
+
+export function cleanGeneratedChatTitle(raw: string): string {
+  const firstLine = raw.split(/\r?\n/).find((line) => line.trim().length > 0) ?? ''
+  return firstLine
+    .replace(/^#+\s*/, '')
+    .replace(/[*_`]+/g, '')
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .replace(/^title:\s*/i, '')
+    .replace(/[.!?]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 64)
+}
+
+export async function generateChatTitleWithAi(input: {
+  messages: Array<{ role: 'user' | 'assistant'; text: string }>
+  recipeTitle?: string | null
+}): Promise<string> {
+  const model = getOpenRouterModel()
+  const transcript = input.messages
+    .slice(0, 6)
+    .map((m) => `${m.role === 'user' ? 'User' : 'Sue'}: ${m.text.slice(0, 400)}`)
+    .join('\n')
+
+  const contextLine = input.recipeTitle
+    ? `Active recipe context: ${input.recipeTitle}\n\n`
+    : ''
+
+  const result = await generateText({
+    model,
+    system:
+      'Generate a concise, scannable 3 to 6 word title summarizing this kitchen assistant chat. Return ONLY the plain title text — no quotes, no markdown, no emojis, no trailing period, under 60 characters.',
+    prompt: `${contextLine}Conversation:\n${transcript}`,
+  })
+
+  return cleanGeneratedChatTitle(result.text)
 }

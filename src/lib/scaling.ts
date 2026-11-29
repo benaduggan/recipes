@@ -1,3 +1,72 @@
+const UNICODE_FRACTIONS: Record<string, string> = {
+  '⅛': '1/8',
+  '¼': '1/4',
+  '⅓': '1/3',
+  '⅜': '3/8',
+  '½': '1/2',
+  '⅝': '5/8',
+  '⅔': '2/3',
+  '¾': '3/4',
+  '⅞': '7/8',
+}
+
+/**
+ * Replaces unicode vulgar fractions with ASCII equivalents, inserting a space
+ * after a leading digit (e.g. "1½" -> "1 1/2").
+ */
+export function normalizeUnicodeFractions(input: string): string {
+  let out = input
+  for (const [sym, ascii] of Object.entries(UNICODE_FRACTIONS)) {
+    out = out.replace(new RegExp(`(\\d)${sym}`, 'g'), `$1 ${ascii}`)
+    out = out.replace(new RegExp(sym, 'g'), ascii)
+  }
+  return out
+}
+
+/**
+ * Parses kitchen numeric inputs: decimals ("1.5", ".25"), fractions ("1/3"),
+ * mixed numbers ("1 1/2"), unicode fractions ("1¼", "½"), and signed numbers ("-10").
+ */
+export function parseKitchenQuantity(raw: string): number | null {
+  let text = normalizeUnicodeFractions(raw.trim())
+  if (!text) return null
+
+  let sign = 1
+  if (text.startsWith('-')) {
+    sign = -1
+    text = text.slice(1).trim()
+  } else if (text.startsWith('+')) {
+    text = text.slice(1).trim()
+  }
+
+  // Mixed number: "1 1/2"
+  const mixed = text.match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)$/)
+  if (mixed) {
+    const whole = Number(mixed[1])
+    const num = Number(mixed[2])
+    const den = Number(mixed[3])
+    if (den === 0) return null
+    return sign * (whole + num / den)
+  }
+
+  // Simple fraction: "3/4"
+  const frac = text.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/)
+  if (frac) {
+    const num = Number(frac[1])
+    const den = Number(frac[2])
+    if (den === 0) return null
+    return sign * (num / den)
+  }
+
+  // Plain decimal / integer
+  if (/^\d*\.?\d+$/.test(text)) {
+    const n = Number(text)
+    return Number.isFinite(n) ? sign * n : null
+  }
+
+  return null
+}
+
 const FRACTIONS: Array<{ value: number; symbol: string }> = [
   { value: 1 / 8, symbol: '⅛' },
   { value: 1 / 4, symbol: '¼' },

@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
-import { ArrowLeft, RotateCcw, Trash2 } from 'lucide-react'
+import { ArrowLeft, GitFork, RotateCcw, Trash2 } from 'lucide-react'
 import {
   listDeletedRecipesFn,
   permanentlyDeleteRecipeFn,
@@ -20,6 +20,10 @@ function TrashPage() {
   const router = useRouter()
   const [items, setItems] = useState(initialDeleted)
   const [busyId, setBusyId] = useState<string | null>(null)
+
+  useEffect(() => {
+    setItems(initialDeleted)
+  }, [initialDeleted])
 
   const handleRestore = async (id: string) => {
     setBusyId(id)
@@ -85,9 +89,17 @@ function TrashPage() {
               className="recipe-paper flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5"
             >
               <div>
-                <h2 className="font-display text-xl font-semibold text-espresso">
-                  {recipe.title}
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-display text-xl font-semibold text-espresso">
+                    {recipe.title}
+                  </h2>
+                  {recipe.parentRecipeId && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-plum-soft px-2.5 py-0.5 text-[11px] font-semibold text-plum">
+                      <GitFork className="h-3 w-3" />
+                      {recipe.remixLabel || 'Remix'}
+                    </span>
+                  )}
+                </div>
                 <p className="mt-0.5 text-xs text-espresso-muted">
                   Deleted {recipe.deletedAt ? formatShortDate(recipe.deletedAt) : ''} · Last edited
                   by {recipe.updatedBy}

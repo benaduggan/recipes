@@ -1,5 +1,4 @@
 import fs from 'node:fs'
-import path from 'node:path'
 import Database from 'better-sqlite3'
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
 import * as schema from './schema'
@@ -224,7 +223,7 @@ export function getDbConnection(): DbSingleton {
 
   globalForDb.__recipesDb = { sqlite, db, dbPath }
 
-  // Start daily 3:00 AM backup scheduler outside of unit test runs
+  // Start weekly (Sunday 3:00 AM) backup scheduler outside of unit test runs
   if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
     startBackupScheduler()
   }
@@ -249,12 +248,4 @@ export function closeDbForTests(): void {
     }
     globalForDb.__recipesDb = undefined
   }
-}
-
-export function createTestDb(dbFilePath: string): DbSingleton {
-  fs.mkdirSync(path.dirname(dbFilePath), { recursive: true })
-  const sqlite = new Database(dbFilePath)
-  initializeSchema(sqlite)
-  const db = drizzle(sqlite, { schema })
-  return { sqlite, db, dbPath: dbFilePath }
 }

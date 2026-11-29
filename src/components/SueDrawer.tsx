@@ -27,6 +27,7 @@ import { ToolCallCard, type ToolCallState } from './ai-elements/tool'
 import {
   clearChatThread,
   getChatScopeKey,
+  getChefRemixDraftKey,
   loadChatThread,
   saveChatThread,
   type SavedRemixActionState,
@@ -35,7 +36,6 @@ import { AiRemixProposalSchema, type AiRemixProposal, type RecipeType } from '@/
 import { formatMultiplier } from '@/lib/scaling'
 import { cn } from '@/lib/utils'
 import { createRecipeFn } from '@/server/fns'
-import { getChefRemixDraftKey } from '@/routes/_app/recipes/$recipeId_.remix'
 
 const RECIPE_QUICK_PROMPTS = [
   'What are good substitutions if I’m missing an ingredient?',
@@ -145,26 +145,27 @@ export function SueDrawer() {
     transport,
   })
 
-  const loadedScopeRef = useRef<string | null>(null)
+  const [loadedScope, setLoadedScope] = useState<string | null>(null)
   const lastSignatureRef = useRef<string | null>(null)
 
-  // Load page-segmented thread whenever scope changes
+  // Load page-segmented thread whenever scope changes.
+  // Keeping loadedScope in React state ensures the persistence effect only fires
+  // on the next render *after* the loaded messages/remixStates have committed.
   useEffect(() => {
-    loadedScopeRef.current = null
     const loaded = loadChatThread(scopeKey)
     setMessages(loaded.messages)
     setRemixStates(loaded.remixStates)
     setActionError(null)
     clearError()
     lastSignatureRef.current = null
-    loadedScopeRef.current = scopeKey
+    setLoadedScope(scopeKey)
   }, [scopeKey, setMessages, clearError])
 
   // Persist thread changes back to localStorage
   useEffect(() => {
-    if (loadedScopeRef.current !== scopeKey) return
+    if (loadedScope !== scopeKey) return
     saveChatThread(scopeKey, { messages, remixStates })
-  }, [scopeKey, messages, remixStates])
+  }, [loadedScope, scopeKey, messages, remixStates])
 
   // Detect live recipe context changes (multiplier / unit mode / high altitude) mid-thread
   useEffect(() => {
@@ -226,7 +227,7 @@ export function SueDrawer() {
   const handleInternalNavigate = useCallback(
     (href: string) => {
       setChatOpen(false)
-      void router.navigate({ to: href as never })
+      void router.navigate({ href })
     },
     [router, setChatOpen],
   )
@@ -240,51 +241,83 @@ export function SueDrawer() {
     const name = await ensureAuthorName('Sign your name so everyone knows who created this remix')
     if (!name) return
 
+    const clampInt = (val: number | null | undefined, min: number, max: number): number | null => {
+      if (val == null || !Number.isFinite(val)) return null
+      const rounded = Math.round(val)
+      return rounded >= min && rounded <= max ? rounded : null
+    }
+    const positiveOrNull = (val: number | null | undefined): number | null =>
+      val != null && Number.isFinite(val) && val > 0 ? val : null
+
+    const recipeCtx = livePageContext?.kind === 'recipe' ? livePageContext : null
+    const cleanedIngredients = proposal.ingredients
+      .filter((ing) => ing.name.trim().length > 0)
+      .map((ing, idx) => {
+        const qty = positiveOrNull(ing.quantity)
+        const rawMax = positiveOrNull(ing.quantityMax)
+        const wt = positiveOrNull(ing.weightGrams)
+        return {
+          sortOrder: idx,
+          sectionHeader: ing.sectionHeader?.trim() || null,
+          quantity: qty,
+          quantityMax: qty != null && rawMax != null && rawMax > qty ? rawMax : null,
+          unit: ing.unit?.trim() || null,
+          weightGrams: wt,
+          weightIsEstimated: wt != null,
+          name: ing.name.trim(),
+          note: ing.note?.trim() || null,
+          badge: ing.badge?.trim() || null,
+          altitudeNote: recipeType === 'drink' ? null : ing.altitudeNote?.trim() || null,
+        }
+      })
+
+    const cleanedSteps = proposal.steps
+      .filter((s) => s.body.trim().length > 0)
+      .map((s, idx) => ({
+        sortOrder: idx,
+        sectionHeader: s.sectionHeader?.trim() || null,
+        body: s.body.trim(),
+      }))
+
+    const cleanedTags = Array.from(
+      new Set(
+        (proposal.tags.length > 0 ? proposal.tags : recipeCtx?.tags ?? [])
+          .map((t) => t.trim().slice(0, 60))
+          .filter(Boolean),
+      ),
+    )
+
     setSavingProposalId(toolCallId)
     setActionError(null)
     try {
       const created = await createRecipeFn({
         data: {
           parentRecipeId: rootRecipeId,
-          remixLabel: proposal.remixLabel,
-          remixNote: proposal.remixNote,
+          remixLabel: proposal.remixLabel.trim().slice(0, 80),
+          remixNote: proposal.remixNote.trim().slice(0, 1000),
           recipeType,
-          title: proposal.title,
-          description: proposal.description,
-          notes: proposal.notes,
-          servings: Math.max(1, Math.round(proposal.servings)),
+          title: (proposal.title.trim() || recipeCtx?.title || 'Untitled Recipe').slice(0, 200),
+          description: proposal.description?.trim() || null,
+          notes: proposal.notes?.trim()?.slice(0, 4000) || null,
+          servings: Math.min(1000, Math.max(1, Math.round(proposal.servings) || 1)),
           servingsUnit:
-            proposal.servingsUnit || (recipeType === 'drink' ? 'cocktail' : 'servings'),
-          prepTimeMin: proposal.prepTimeMin,
-          cookTimeMin: proposal.cookTimeMin,
-          ovenTempF: recipeType === 'drink' ? null : proposal.ovenTempF,
-          panSize: proposal.panSize,
-          scalingNotes: proposal.scalingNotes,
-          altitudeEnabled: false,
-          altitudeTempF: null,
-          altitudeCookTimeNote: null,
-          altitudeNotes: null,
-          sourceUrl: null,
+            proposal.servingsUnit?.trim().slice(0, 60) ||
+            (recipeType === 'drink' ? 'cocktail' : 'servings'),
+          prepTimeMin: clampInt(proposal.prepTimeMin, 0, 10000),
+          cookTimeMin: clampInt(proposal.cookTimeMin, 0, 10000),
+          ovenTempF: recipeType === 'drink' ? null : clampInt(proposal.ovenTempF, 50, 1200),
+          panSize: proposal.panSize?.trim().slice(0, 160) || null,
+          scalingNotes: proposal.scalingNotes?.trim().slice(0, 1000) || null,
+          altitudeEnabled: recipeType === 'drink' ? false : Boolean(recipeCtx?.altitudeEnabled),
+          altitudeTempF: recipeType === 'drink' ? null : recipeCtx?.altitudeTempF ?? null,
+          altitudeCookTimeNote:
+            recipeType === 'drink' ? null : recipeCtx?.altitudeCookTimeNote ?? null,
+          altitudeNotes: recipeType === 'drink' ? null : recipeCtx?.altitudeNotes ?? null,
+          sourceUrl: recipeCtx?.sourceUrl ?? null,
           authorName: name,
-          ingredients: proposal.ingredients.map((ing, idx) => ({
-            sortOrder: idx,
-            sectionHeader: ing.sectionHeader,
-            quantity: ing.quantity,
-            quantityMax: ing.quantityMax,
-            unit: ing.unit,
-            weightGrams: ing.weightGrams,
-            weightIsEstimated: ing.weightGrams != null,
-            name: ing.name,
-            note: ing.note,
-            badge: ing.badge,
-            altitudeNote: ing.altitudeNote,
-          })),
-          steps: proposal.steps.map((s, idx) => ({
-            sortOrder: idx,
-            sectionHeader: s.sectionHeader,
-            body: s.body,
-          })),
-          tags: proposal.tags,
+          ingredients: cleanedIngredients,
+          steps: cleanedSteps,
+          tags: cleanedTags,
         },
       })
 

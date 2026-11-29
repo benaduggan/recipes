@@ -19,12 +19,12 @@ import { RecipeCardView, type CookingState } from '@/components/RecipeCardView'
 import { CommentsSection } from '@/components/CommentsSection'
 import { ShareModal } from '@/components/ShareModal'
 import { useAppContext } from '@/components/AppContext'
-import { formatIngredientForDisplay } from '@/lib/density'
+import { buildLiveRecipeContext } from '@/lib/chat-storage'
 import { computeRemixDiff } from '@/lib/remix-diff'
 import { cn } from '@/lib/utils'
 
 const RecipeDetailSearchSchema = z.object({
-  remix: z.string().optional(),
+  remix: z.string().optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_app/recipes/$recipeId')({
@@ -44,11 +44,14 @@ function RecipeDetailPage() {
 
   const [bundle, setBundle] = useState(initialBundle)
   const [shareOpen, setShareOpen] = useState(false)
-  const [cookingState, setCookingState] = useState<CookingState>({
+  const [cookingState, setCookingState] = useState<CookingState>(() => ({
     multiplier: 1,
     measureMode: 'volume',
-    highAltitude: false,
-  })
+    highAltitude:
+      initialBundle?.activeRecipe.recipeType === 'drink'
+        ? false
+        : settings.altitudeDefaultOn,
+  }))
 
   useEffect(() => {
     setBundle(initialBundle)
@@ -80,66 +83,18 @@ function RecipeDetailPage() {
       setLivePageContext(null)
       return
     }
-    const activeIsRemix = activeRecipe.id !== rootRecipe.id
-    setLivePageContext({
-      kind: 'recipe',
-      recipeId: activeRecipe.id,
-      rootRecipeId: rootRecipe.id,
-      remixLabel: activeIsRemix
-        ? activeRecipe.remixLabel || `${activeRecipe.createdBy}'s Remix`
-        : null,
-      remixNote: activeIsRemix ? activeRecipe.remixNote : null,
-      recipeType: activeRecipe.recipeType,
-      title: activeRecipe.title,
-      description: activeRecipe.description,
-      notes: activeRecipe.notes,
-      tags: activeRecipe.tags.map((t) => t.name),
-      remixes: remixes.map((r) => ({
-        id: r.id,
-        remixLabel: r.remixLabel,
-        remixNote: r.remixNote,
-      })),
-      baseServings: activeRecipe.servings,
-      servingsUnit: activeRecipe.servingsUnit,
-      multiplier: cookingState.multiplier,
-      measureMode: cookingState.measureMode,
-      highAltitude:
-        activeRecipe.recipeType === 'drink' ? false : cookingState.highAltitude,
-      altitudeFt: settings.defaultAltitudeFt,
-      ovenTempF: activeRecipe.ovenTempF,
-      altitudeTempF: activeRecipe.altitudeTempF,
-      prepTimeMin: activeRecipe.prepTimeMin,
-      cookTimeMin: activeRecipe.cookTimeMin,
-      panSize: activeRecipe.panSize,
-      scalingNotes: activeRecipe.scalingNotes,
-      altitudeCookTimeNote: activeRecipe.altitudeCookTimeNote,
-      altitudeNotes: activeRecipe.altitudeNotes,
-      ingredients: activeRecipe.ingredients.map((ing) => {
-        const fmt = formatIngredientForDisplay(
-          ing,
-          cookingState.multiplier,
-          cookingState.measureMode,
-          { recipeType: activeRecipe.recipeType },
-        )
-        return {
-          display: [fmt.amountText, fmt.nameText].filter(Boolean).join(' '),
-          name: ing.name,
-          note: ing.note,
-          altitudeNote: ing.altitudeNote,
-          sectionHeader: ing.sectionHeader,
-        }
+    setLivePageContext(
+      buildLiveRecipeContext({
+        rootRecipe,
+        activeRecipe,
+        remixes,
+        sharedComments,
+        multiplier: cookingState.multiplier,
+        measureMode: cookingState.measureMode,
+        highAltitude: cookingState.highAltitude,
+        altitudeFt: settings.defaultAltitudeFt,
       }),
-      steps: activeRecipe.steps.map((s, idx) => ({
-        number: idx + 1,
-        sectionHeader: s.sectionHeader,
-        body: s.body,
-      })),
-      recentComments: sharedComments.slice(-8).map((c) => ({
-        authorName: c.authorName,
-        body: c.recipeLabel ? `[${c.recipeLabel}] ${c.body}` : c.body,
-        createdAt: c.createdAt,
-      })),
-    })
+    )
 
     return () => setLivePageContext(null)
   }, [

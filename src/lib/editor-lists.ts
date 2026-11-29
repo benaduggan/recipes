@@ -1,3 +1,5 @@
+import { parseKitchenQuantity } from './scaling'
+
 export interface IngredientRowItem {
   kind: 'ingredient'
   localId: string
@@ -117,41 +119,13 @@ export function hydrateIngredientItems(rows: RawSeedIngredient[]): IngredientLis
   return items
 }
 
-const UNICODE_FRAC_MAP: Record<string, string> = {
-  '⅛': '1/8',
-  '¼': '1/4',
-  '⅓': '1/3',
-  '⅜': '3/8',
-  '½': '1/2',
-  '⅝': '5/8',
-  '⅔': '2/3',
-  '¾': '3/4',
-  '⅞': '7/8',
-}
-
 /**
- * Parses a user-entered quantity string supporting decimals ("0.75"),
+ * Parses a positive user-entered quantity string supporting decimals ("0.75"),
  * fractions ("3/4"), mixed numbers ("1 1/2"), and unicode fractions ("¾", "1½").
  */
 export function parseQuantityInput(raw: string): number | null {
-  let text = raw.trim()
-  if (!text) return null
-  for (const [sym, ascii] of Object.entries(UNICODE_FRAC_MAP)) {
-    text = text.replace(new RegExp(`(\\d)${sym}`, 'g'), `$1 ${ascii}`)
-    text = text.replace(new RegExp(sym, 'g'), ascii)
-  }
-  const mixed = text.match(/^(\d+)\s+(\d+)\/(\d+)$/)
-  if (mixed) {
-    const den = Number(mixed[3])
-    if (den > 0) return Number(mixed[1]) + Number(mixed[2]) / den
-  }
-  const frac = text.match(/^(\d+)\/(\d+)$/)
-  if (frac) {
-    const den = Number(frac[2])
-    if (den > 0) return Number(frac[1]) / den
-  }
-  const num = Number(text)
-  return Number.isFinite(num) && num > 0 ? num : null
+  const num = parseKitchenQuantity(raw)
+  return num != null && Number.isFinite(num) && num > 0 ? num : null
 }
 
 /**

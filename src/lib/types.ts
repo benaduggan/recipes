@@ -208,6 +208,7 @@ export interface LiveRecipeContext {
   multiplier: number
   measureMode: MeasureMode
   highAltitude: boolean
+  altitudeEnabled: boolean
   altitudeFt: number
   ovenTempF: number | null
   altitudeTempF: number | null
@@ -217,6 +218,7 @@ export interface LiveRecipeContext {
   scalingNotes: string | null
   altitudeCookTimeNote: string | null
   altitudeNotes: string | null
+  sourceUrl: string | null
   ingredients: Array<{
     display: string
     name: string
@@ -292,7 +294,6 @@ export const RecipeInputSchema = z
     ingredients: z.array(IngredientInputSchema).default([]),
     steps: z.array(StepInputSchema).default([]),
     tags: z.array(z.string().trim().min(1).max(60)).default([]),
-    photoIds: z.array(z.string()).optional(),
   })
   .superRefine((val, ctx) => {
     if (val.parentRecipeId) {

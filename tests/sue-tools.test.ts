@@ -87,6 +87,7 @@ describe('Sue assistant tools, global context, and app_feedback persistence', ()
         multiplier: 1,
         measureMode: 'volume',
         highAltitude: false,
+        altitudeEnabled: false,
         altitudeFt: 5300,
         ovenTempF: 350,
         altitudeTempF: null,
@@ -96,6 +97,7 @@ describe('Sue assistant tools, global context, and app_feedback persistence', ()
         scalingNotes: null,
         altitudeCookTimeNote: null,
         altitudeNotes: null,
+        sourceUrl: null,
         ingredients: [
           {
             display: '1/2 cup butter',

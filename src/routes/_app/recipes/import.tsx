@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import {
   createRecipeFn,
-  getSettingsPageDataFn,
+  getAppSettingsFn,
   ingestRecipeAiFn,
   listTagsFn,
 } from '@/server/fns'
@@ -19,16 +19,14 @@ import {
   RecipeEditor,
   type RecipeEditorInitialData,
 } from '@/components/RecipeEditor'
+import { uploadPendingPhotos } from '@/lib/uploads'
 import type { RecipeInput } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/_app/recipes/import')({
   loader: async () => {
-    const [tags, settingsData] = await Promise.all([
-      listTagsFn(),
-      getSettingsPageDataFn(),
-    ])
-    return { tags, settings: settingsData.settings }
+    const [tags, settings] = await Promise.all([listTagsFn(), getAppSettingsFn()])
+    return { tags, settings }
   },
   component: ImportRecipePage,
 })
@@ -177,14 +175,7 @@ function ImportRecipePage() {
     pendingPhotos: Array<{ file: File; setAsHero: boolean }>,
   ) => {
     const created = await createRecipeFn({ data: input })
-    for (const item of pendingPhotos) {
-      const fd = new FormData()
-      fd.append('file', item.file)
-      fd.append('recipeId', created.id)
-      fd.append('uploadedBy', input.authorName)
-      fd.append('setAsHero', String(item.setAsHero))
-      await fetch('/api/uploads', { method: 'POST', body: fd })
-    }
+    await uploadPendingPhotos(created.id, input.authorName, pendingPhotos)
     router.clearCache()
     await navigate({ to: '/recipes/$recipeId', params: { recipeId: created.id } })
   }

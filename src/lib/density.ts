@@ -188,8 +188,9 @@ const MASS_UNIT_TO_GRAMS: Record<string, number> = {
   pounds: 453.592,
 }
 
-const GRAMS_PER_OUNCE = 28.3495
-const ML_PER_CUP = 236.588
+export const GRAMS_PER_OUNCE = 28.3495
+export const GRAMS_PER_LB = 453.592
+export const ML_PER_CUP = 236.588
 
 const US_VOLUME_LADDER_CUPS: Record<string, number> = {
   tsp: 1 / 48,
@@ -628,16 +629,37 @@ export function resolveBaseVolumeCups(
   }
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+interface CompiledDensityMatcher {
+  gramsPerCup: number
+  keyword: string
+  length: number
+  pattern: RegExp
+}
+
+const COMPILED_DENSITY_MATCHERS: CompiledDensityMatcher[] = PANTRY_DENSITY_TABLE.flatMap(
+  (entry) =>
+    entry.keywords.map((kw) => ({
+      gramsPerCup: entry.gramsPerCup,
+      keyword: kw,
+      length: kw.length,
+      pattern: new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(kw)}(?:$|[^\\p{L}\\p{N}])`, 'u'),
+    })),
+).sort((a, b) => b.length - a.length)
+
 export function lookupGramsPerCup(ingredientName: string): number | null {
   const lower = ingredientName.toLowerCase().trim()
   if (!lower) return null
 
-  // Exclude canned/boxed items if they slipped through without a container unit
-  for (const entry of PANTRY_DENSITY_TABLE) {
-    for (const kw of entry.keywords) {
-      if (lower === kw || lower.includes(kw)) {
-        return entry.gramsPerCup
-      }
+  // Longest whole-word keyword match prevents short terms (e.g. "butter", "oil", "gin", "salt", "peas")
+  // from shadowing longer or distinct ingredients ("buttermilk", "peanut butter", "boiling water",
+  // "ginger beer", "unsalted chicken broth", "chickpeas").
+  for (const matcher of COMPILED_DENSITY_MATCHERS) {
+    if (lower === matcher.keyword || matcher.pattern.test(lower)) {
+      return matcher.gramsPerCup
     }
   }
   return null
@@ -743,6 +765,9 @@ function formatKitchenSpoonsValue(cups: number): string {
     return `${formatKitchenNumber(tbsp)} tbsp`
   }
   const tsp = cups * 48
+  if (tsp < 0.08) {
+    return '1 pinch'
+  }
   return `${formatKitchenNumber(tsp)} tsp`
 }
 
@@ -795,16 +820,13 @@ export function formatIngredientForDisplay(
       let amountText: string
       if (measureMode === 'ml') {
         const minStr = formatMillilitersValue(scaledCups * ML_PER_CUP)
+        const maxStr = scaledMax != null ? formatMillilitersValue(scaledMax * ML_PER_CUP) : null
         amountText =
-          scaledMax != null
-            ? `${minStr.replace(/ mL$/, '')}–${formatMillilitersValue(scaledMax * ML_PER_CUP)}`
-            : minStr
+          maxStr && maxStr !== minStr ? `${minStr.replace(/ mL$/, '')}–${maxStr}` : minStr
       } else {
         const minStr = formatKitchenSpoonsValue(scaledCups)
-        amountText =
-          scaledMax != null
-            ? `${minStr}–${formatKitchenSpoonsValue(scaledMax)}`
-            : minStr
+        const maxStr = scaledMax != null ? formatKitchenSpoonsValue(scaledMax) : null
+        amountText = maxStr && maxStr !== minStr ? `${minStr}–${maxStr}` : minStr
       }
 
       return {
@@ -827,15 +849,17 @@ export function formatIngredientForDisplay(
       let amountText: string
       if (measureMode === 'grams') {
         const minStr = formatGramsValue(scaledGrams)
+        const maxStr = scaledMax != null ? formatGramsValue(scaledMax) : null
         amountText =
-          scaledMax != null
-            ? `${prefix}${minStr.replace(/ g$/, '')}–${formatGramsValue(scaledMax)}`
+          maxStr && maxStr !== minStr
+            ? `${prefix}${minStr.replace(/ g$/, '')}–${maxStr}`
             : `${prefix}${minStr}`
       } else {
         const minStr = formatOuncesValue(scaledGrams)
+        const maxStr = scaledMax != null ? formatOuncesValue(scaledMax) : null
         amountText =
-          scaledMax != null
-            ? `${prefix}${minStr.replace(/ oz$/, '')}–${formatOuncesValue(scaledMax)}`
+          maxStr && maxStr !== minStr
+            ? `${prefix}${minStr.replace(/ oz$/, '')}–${maxStr}`
             : `${prefix}${minStr}`
       }
 

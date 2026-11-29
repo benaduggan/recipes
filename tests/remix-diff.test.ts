@@ -73,4 +73,36 @@ describe('computeRemixDiff', () => {
     expect(diff.details.some((d) => d.text.includes('caramelized onions'))).toBe(true)
     expect(diff.details.some((d) => d.text.includes('browned'))).toBe(true)
   })
+
+  it('detects changes to duplicate ingredient names across sections', () => {
+    const original = makeBase()
+    original.ingredients.push({
+      id: 'ing-butter-2',
+      recipeId: 'r-1',
+      sortOrder: 6,
+      sectionHeader: 'For the Topping',
+      quantity: 2,
+      quantityMax: null,
+      unit: 'tbsp',
+      weightGrams: 28,
+      weightIsEstimated: false,
+      name: original.ingredients[0].name,
+      note: 'cold',
+      badge: null,
+      altitudeNote: null,
+    })
+
+    const remix = {
+      ...original,
+      ingredients: original.ingredients.map((ing, idx) =>
+        idx === original.ingredients.length - 1 ? { ...ing, quantity: 4 } : ing,
+      ),
+    }
+
+    const diff = computeRemixDiff(original, remix)
+    expect(diff.chips).toContain('1 ingredient tweaked')
+    expect(diff.details.some((d) => d.text.includes('2 tbsp') && d.text.includes('4 tbsp'))).toBe(
+      true,
+    )
+  })
 })

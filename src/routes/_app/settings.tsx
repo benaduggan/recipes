@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import {
   ArrowLeft,
@@ -53,6 +53,8 @@ const FEEDBACK_CATEGORY_META: Record<
 }
 
 export const Route = createFileRoute('/_app/settings')({
+  staleTime: 0,
+  gcTime: 0,
   loader: async () => getSettingsPageDataFn(),
   component: SettingsPage,
 })
@@ -75,6 +77,17 @@ function SettingsPage() {
   const [savedName, setSavedName] = useState(false)
   const [backingUp, setBackingUp] = useState(false)
   const [backupMessage, setBackupMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    setAltitudeFt(String(initial.settings.defaultAltitudeFt))
+    setAltitudeDefaultOn(initial.settings.altitudeDefaultOn)
+    setBackups(initial.backups)
+    setFeedbackItems(initial.feedback)
+  }, [initial])
+
+  useEffect(() => {
+    setNameInput((prev) => (prev === '' ? authorName : prev))
+  }, [authorName])
 
   const openFeedbackCount = feedbackItems.filter((f) => f.status === 'open').length
 

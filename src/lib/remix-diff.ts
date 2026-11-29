@@ -55,25 +55,28 @@ export function computeRemixDiff(
   const chips: string[] = []
   const details: RemixDiffDetail[] = []
 
-  // 1. Compare ingredients by normalized name
-  const origByName = new Map<string, Ingredient>()
-  for (const ing of original.ingredients) {
-    const key = normalizeKey(ing.name)
-    if (!origByName.has(key)) origByName.set(key, ing)
+  // 1. Compare ingredients by normalized name (preserving multiple occurrences across sections)
+  const indexIngredients = (list: Ingredient[]) => {
+    const map = new Map<string, Ingredient>()
+    const counts = new Map<string, number>()
+    for (const ing of list) {
+      const base = normalizeKey(ing.name)
+      const occ = counts.get(base) ?? 0
+      counts.set(base, occ + 1)
+      map.set(`${base}#${occ}`, ing)
+    }
+    return map
   }
 
-  const remixByName = new Map<string, Ingredient>()
-  for (const ing of remix.ingredients) {
-    const key = normalizeKey(ing.name)
-    if (!remixByName.has(key)) remixByName.set(key, ing)
-  }
+  const origByKey = indexIngredients(original.ingredients)
+  const remixByKey = indexIngredients(remix.ingredients)
 
   let addedIng = 0
   let removedIng = 0
   let changedIng = 0
 
-  for (const [key, rIng] of remixByName) {
-    const oIng = origByName.get(key)
+  for (const [key, rIng] of remixByKey) {
+    const oIng = origByKey.get(key)
     if (!oIng) {
       addedIng += 1
       details.push({
@@ -99,8 +102,8 @@ export function computeRemixDiff(
     }
   }
 
-  for (const [key, oIng] of origByName) {
-    if (!remixByName.has(key)) {
+  for (const [key, oIng] of origByKey) {
+    if (!remixByKey.has(key)) {
       removedIng += 1
       details.push({
         category: 'ingredient',

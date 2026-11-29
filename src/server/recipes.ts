@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { nanoid } from 'nanoid'
-import { eq, asc, desc, isNull, isNotNull, inArray } from 'drizzle-orm'
+import { and, eq, asc, desc, isNull, isNotNull, inArray } from 'drizzle-orm'
 import { getDb, getSqlite } from './db'
 import {
   recipes,
@@ -285,12 +285,14 @@ export function listRecipes(options?: {
   // Remixes stay hidden from the main list; search/tag hits on a remix roll up to its root parent card.
   const hasSearchOrTagFilter = Boolean(query || filterTags.length > 0)
   const rootById = new Map<string, typeof recipes.$inferSelect>()
+  const directlyMatchedRootIds = new Set<string>()
   const matchedRemixByRoot = new Map<string, { id: string; remixLabel: string }>()
   const missingParentIds = new Set<string>()
 
   for (const r of recipeRows) {
     if (!r.parentRecipeId) {
       rootById.set(r.id, r)
+      directlyMatchedRootIds.add(r.id)
     } else if (hasSearchOrTagFilter) {
       if (!matchedRemixByRoot.has(r.parentRecipeId)) {
         matchedRemixByRoot.set(r.parentRecipeId, {
@@ -349,15 +351,7 @@ export function listRecipes(options?: {
 
   const filteredIds = rootRows.map((r) => r.id)
 
-  // Count active remixes per root recipe and map remix -> root for shared comment counts
-  const activeRemixRows = db
-    .select({ id: recipes.id, parentRecipeId: recipes.parentRecipeId })
-    .from(recipes)
-    .where(inArray(recipes.parentRecipeId, filteredIds))
-    .all()
-    .filter((r) => r.parentRecipeId !== null)
-
-  // Filter out soft-deleted remixes via SQLite query for accuracy
+  // Count active (non-deleted) remixes per root recipe and map remix -> root for shared comment counts
   const activeRemixCounts = sqlite
     .prepare(
       `SELECT id, parent_recipe_id
@@ -373,7 +367,6 @@ export function listRecipes(options?: {
     remixCountByRoot.set(r.parent_recipe_id, (remixCountByRoot.get(r.parent_recipe_id) ?? 0) + 1)
     familyRootById.set(r.id, r.parent_recipe_id)
   }
-  void activeRemixRows
 
   const familyIds = Array.from(familyRootById.keys())
 
@@ -447,10 +440,8 @@ export function listRecipes(options?: {
       firstGalleryPhotoByRecipe.get(r.id) ??
       null
     const cStats = commentStatsMap.get(r.id)
-    // Only attach matchedRemix when the root itself wasn't directly matched or when search matched a remix
-    const directRootMatch =
-      !hasSearchOrTagFilter ||
-      (matchingIds ? matchingIds.includes(r.id) : false)
+    // Only attach matchedRemix when a search/tag filter matched a remix rather than the root itself
+    const directRootMatch = !hasSearchOrTagFilter || directlyMatchedRootIds.has(r.id)
     const matchedRemix = !directRootMatch ? matchedRemixByRoot.get(r.id) ?? null : null
 
     return {
@@ -697,15 +688,25 @@ export function getScopedSharePhoto(token: string, photoId: string): Photo | nul
 
   const photo = db.select().from(photos).where(eq(photos.id, photoId)).get()
   if (!photo) return null
+
   const isDirectMatch = photo.recipeId === recipe.id
-  const isParentFallbackHero =
-    Boolean(recipe.parentRecipeId) &&
-    photo.recipeId === recipe.parentRecipeId &&
-    photo.commentId === null
   const isPromotedHero = recipe.heroPhotoId === photo.id
+
+  let isParentFallbackHero = false
+  if (!isDirectMatch && !isPromotedHero && recipe.parentRecipeId) {
+    const parent = db.select().from(recipes).where(eq(recipes.id, recipe.parentRecipeId)).get()
+    if (parent && !parent.deletedAt) {
+      if (parent.heroPhotoId === photo.id) {
+        isParentFallbackHero = true
+      } else if (photo.recipeId === parent.id && photo.commentId === null) {
+        isParentFallbackHero = true
+      }
+    }
+  }
+
   if (!isDirectMatch && !isParentFallbackHero && !isPromotedHero) return null
-  // Comment photos are private unless explicitly promoted as this recipe's hero photo
-  if (photo.commentId !== null && !isPromotedHero) return null
+  // Comment photos are private unless explicitly promoted as this recipe's (or fallback parent's) hero photo
+  if (photo.commentId !== null && !isPromotedHero && !isParentFallbackHero) return null
 
   return mapPhotoRow(photo)
 }
@@ -789,7 +790,7 @@ function hydrateRecipe(
 
   return {
     id: row.id,
-    shareToken: options.includeComments ? row.shareToken : row.shareToken,
+    shareToken: row.shareToken,
     parentRecipeId: row.parentRecipeId,
     remixLabel: row.remixLabel,
     remixNote: row.remixNote,
@@ -1066,8 +1067,17 @@ export function updateRecipe(id: string, input: RecipeInput): Recipe {
     throw new Error(`Recipe not found: ${id}`)
   }
 
+  const resolvedRemixLabel = prior.parentRecipeId
+    ? input.remixLabel?.trim() || prior.remixLabel
+    : input.remixLabel?.trim() || null
+  const resolvedRemixNote = input.remixNote?.trim() || null
+
   const priorSnapshot = buildSnapshot(prior)
-  const nextSnapshot = buildSnapshotFromInput(input, prior.heroPhotoId, prior.parentRecipeId)
+  const nextSnapshot = buildSnapshotFromInput(
+    { ...input, remixLabel: resolvedRemixLabel, remixNote: resolvedRemixNote },
+    prior.heroPhotoId,
+    prior.parentRecipeId,
+  )
 
   // Skip no-op saves so unchanged submits don't create duplicate revisions
   if (JSON.stringify(priorSnapshot) === JSON.stringify(nextSnapshot)) {
@@ -1091,12 +1101,8 @@ export function updateRecipe(id: string, input: RecipeInput): Recipe {
     // 2. Update recipe metadata
     db.update(recipes)
       .set({
-        remixLabel: prior.parentRecipeId
-          ? input.remixLabel?.trim() || prior.remixLabel
-          : input.remixLabel || null,
-        remixNote: prior.parentRecipeId
-          ? input.remixNote?.trim() || prior.remixNote
-          : input.remixNote || null,
+        remixLabel: resolvedRemixLabel,
+        remixNote: resolvedRemixNote,
         recipeType: normalizeRecipeType(input.recipeType),
         title: input.title,
         description: input.description || null,
@@ -1275,8 +1281,21 @@ export function restoreDeletedRecipe(id: string): Recipe {
   const sqlite = getSqlite()
   const ts = nowIso()
 
+  const existing = db.select().from(recipes).where(eq(recipes.id, id)).get()
+  if (!existing) throw new Error('Recipe not found')
+
+  // If restoring a remix whose parent is still deleted or gone, promote it to a standalone root recipe
+  // so it doesn't become an invisible orphan hidden from the main list.
+  let nextParentId = existing.parentRecipeId
+  if (nextParentId) {
+    const parent = db.select().from(recipes).where(eq(recipes.id, nextParentId)).get()
+    if (!parent || parent.deletedAt) {
+      nextParentId = null
+    }
+  }
+
   db.update(recipes)
-    .set({ deletedAt: null, updatedAt: ts })
+    .set({ deletedAt: null, parentRecipeId: nextParentId, updatedAt: ts })
     .where(eq(recipes.id, id))
     .run()
 
@@ -1401,6 +1420,16 @@ export function promotePhotoToHero(recipeId: string, photoId: string): void {
     .run()
 }
 
+export function commentBelongsToRecipe(commentId: string, recipeId: string): boolean {
+  const db = getDb()
+  const row = db
+    .select({ id: comments.id })
+    .from(comments)
+    .where(and(eq(comments.id, commentId), eq(comments.recipeId, recipeId)))
+    .get()
+  return Boolean(row)
+}
+
 export function createComment(input: {
   recipeId: string
   authorName: string
@@ -1408,30 +1437,43 @@ export function createComment(input: {
   photoIds?: string[]
 }): Comment {
   const db = getDb()
+  const sqlite = getSqlite()
   const recipe = db.select().from(recipes).where(eq(recipes.id, input.recipeId)).get()
   if (!recipe || recipe.deletedAt) throw new Error('Recipe not found')
 
   const id = nanoid(12)
   const ts = nowIso()
-  db.insert(comments)
-    .values({
-      id,
-      recipeId: input.recipeId,
-      authorName: input.authorName.trim(),
-      body: input.body.trim(),
-      createdAt: ts,
-      updatedAt: ts,
-    })
-    .run()
+  const trimmedAuthor = input.authorName.trim()
+  const trimmedBody = input.body.trim()
 
-  if (input.photoIds && input.photoIds.length > 0) {
-    for (const pid of input.photoIds.slice(0, 4)) {
-      db.update(photos)
-        .set({ commentId: id })
-        .where(eq(photos.id, pid))
-        .run()
+  const tx = sqlite.transaction(() => {
+    db.insert(comments)
+      .values({
+        id,
+        recipeId: input.recipeId,
+        authorName: trimmedAuthor,
+        body: trimmedBody,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+      .run()
+
+    if (input.photoIds && input.photoIds.length > 0) {
+      for (const pid of input.photoIds.slice(0, 4)) {
+        db.update(photos)
+          .set({ commentId: id })
+          .where(
+            and(
+              eq(photos.id, pid),
+              eq(photos.recipeId, input.recipeId),
+              isNull(photos.commentId),
+            ),
+          )
+          .run()
+      }
     }
-  }
+  })
+  tx()
 
   const attachedPhotos = db
     .select()
@@ -1443,8 +1485,8 @@ export function createComment(input: {
   return {
     id,
     recipeId: input.recipeId,
-    authorName: input.authorName.trim(),
-    body: input.body.trim(),
+    authorName: trimmedAuthor,
+    body: trimmedBody,
     createdAt: ts,
     updatedAt: ts,
     photos: attachedPhotos,

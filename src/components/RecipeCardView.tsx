@@ -239,9 +239,13 @@ export function RecipeCardView({
       highAltitude,
       altitudeFt,
     })
-    await navigator.clipboard.writeText(text)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2200)
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2200)
+    } catch {
+      // ignore clipboard permission / non-HTTPS errors
+    }
   }
 
   const activeOvenTemp =

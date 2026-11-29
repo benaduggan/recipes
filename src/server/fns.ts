@@ -31,11 +31,11 @@ import {
   type RecipeSort,
 } from './recipes'
 import { listBackups, runSqliteBackup } from './backup'
-import { SAMPLE_RECIPES } from './db/seed'
 import { extractHeaderIdentity, resolveAuthorName } from './identity'
 import {
   estimateWeightsWithAi,
   extractRecipeWithAi,
+  generateChatTitleWithAi,
   suggestHighAltitudeWithAi,
 } from './ai'
 import type { ImportedRemoteImage } from './url-fetcher'
@@ -221,7 +221,11 @@ export const updateCommentFn = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    return updateComment(data)
+    const authorName =
+      data.authorName !== undefined
+        ? resolveAuthorName(getRequestHeaders(), data.authorName)
+        : undefined
+    return updateComment({ commentId: data.commentId, body: data.body, authorName })
   })
 
 export const deleteCommentFn = createServerFn({ method: 'POST' })
@@ -244,6 +248,10 @@ export const promotePhotoToHeroFn = createServerFn({ method: 'POST' })
     promotePhotoToHero(data.recipeId, data.photoId)
     return { ok: true }
   })
+
+export const getAppSettingsFn = createServerFn({ method: 'GET' }).handler(async () => {
+  return getAppSettings()
+})
 
 export const getSettingsPageDataFn = createServerFn({ method: 'GET' }).handler(async () => {
   return {
@@ -287,17 +295,6 @@ export const triggerBackupFn = createServerFn({ method: 'POST' }).handler(async 
   const created = runSqliteBackup({ manual: true })
   const backups = listBackups()
   return { created, backups }
-})
-
-export const seedSampleRecipeFn = createServerFn({ method: 'POST' }).handler(async () => {
-  const existingTitles = new Set(listRecipes({}).map((r) => r.title))
-  const created = []
-  for (const sample of SAMPLE_RECIPES) {
-    if (!existingTitles.has(sample.title)) {
-      created.push(createRecipe(sample))
-    }
-  }
-  return created
 })
 
 export const getHomeAiContextFn = createServerFn({ method: 'GET' }).handler(async () => {
@@ -395,4 +392,24 @@ export const suggestAltitudeAiFn = createServerFn({ method: 'POST' })
       ...data,
       altitudeFt: settings.defaultAltitudeFt,
     })
+  })
+
+export const generateChatTitleAiFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      messages: z
+        .array(
+          z.object({
+            role: z.enum(['user', 'assistant']),
+            text: z.string().trim().min(1).max(1000),
+          }),
+        )
+        .min(1)
+        .max(6),
+      recipeTitle: z.string().trim().max(200).nullable().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const title = await generateChatTitleWithAi(data)
+    return { title }
   })

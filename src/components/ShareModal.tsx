@@ -60,9 +60,13 @@ export function ShareModal({
 
   const handleCopy = async () => {
     if (!shareUrl) return
-    await navigator.clipboard.writeText(shareUrl)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      setError('Could not copy automatically — please select and copy the link above.')
+    }
   }
 
   return (

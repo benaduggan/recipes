@@ -112,7 +112,7 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
                     <div>
                       <div className="text-sm font-semibold text-espresso">Import with AI</div>
                       <div className="text-[11px] text-espresso-muted">
-                        Paste text, URL, or cookbook photo
+                        Paste text or cookbook photo
                       </div>
                     </div>
                   </Link>

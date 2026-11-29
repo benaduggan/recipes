@@ -159,6 +159,53 @@ describe('3-tier weight conversion & pantry density table', () => {
     expect(lookupGramsPerCup('triple sec')).toBe(246)
     expect(lookupGramsPerCup('simple syrup')).toBe(295)
   })
+
+  it('matches longest whole-word pantry keyword so short words never shadow distinct staples', () => {
+    expect(lookupGramsPerCup('buttermilk')).toBe(245)
+    expect(lookupGramsPerCup('peanut butter')).toBe(258)
+    expect(lookupGramsPerCup('almond butter')).toBe(258)
+    expect(lookupGramsPerCup('boiling water')).toBe(237)
+    expect(lookupGramsPerCup('chickpeas')).toBe(172)
+    expect(lookupGramsPerCup('rice vinegar')).toBe(240)
+    expect(lookupGramsPerCup('ginger beer')).toBe(237)
+    expect(lookupGramsPerCup('ginger ale')).toBe(237)
+    expect(lookupGramsPerCup('unsalted chicken broth')).toBe(240)
+    expect(lookupGramsPerCup('milk chocolate chips')).toBe(170)
+    expect(lookupGramsPerCup('fresh ginger')).toBeNull()
+  })
+
+  it('collapses equal rounded ranges and handles ultra-tiny spoon amounts cleanly', () => {
+    const tiny = formatIngredientForDisplay(
+      {
+        quantity: 0.001,
+        quantityMax: null,
+        unit: 'cup',
+        weightGrams: null,
+        weightIsEstimated: false,
+        name: 'lime juice',
+        note: null,
+      },
+      1,
+      'spoons',
+      { recipeType: 'drink' },
+    )
+    expect(tiny.amountText).toBe('1 pinch')
+
+    const narrowRange = formatIngredientForDisplay(
+      {
+        quantity: 10,
+        quantityMax: 10.2,
+        unit: 'g',
+        weightGrams: null,
+        weightIsEstimated: false,
+        name: 'salt',
+        note: null,
+      },
+      1,
+      'grams',
+    )
+    expect(narrowRange.amountText).toBe('10 g')
+  })
 })
 
 describe('smart automatic unit stepping in volume mode', () => {

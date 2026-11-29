@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import {
   ArrowLeft,
   Camera,
@@ -70,6 +70,7 @@ async function fileToResizedDataUrl(file: File): Promise<string> {
 function ImportRecipePage() {
   const { tags, settings } = Route.useLoaderData()
   const navigate = useNavigate()
+  const router = useRouter()
 
   const [tab, setTab] = useState<ImportTab>('url')
   const [rawText, setRawText] = useState('')
@@ -156,6 +157,7 @@ function ImportRecipePage() {
       fd.append('setAsHero', String(item.setAsHero))
       await fetch('/api/uploads', { method: 'POST', body: fd })
     }
+    router.clearCache()
     await navigate({ to: '/recipes/$recipeId', params: { recipeId: created.id } })
   }
 

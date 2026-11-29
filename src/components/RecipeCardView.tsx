@@ -69,6 +69,9 @@ export function RecipeCardView({
 
   const [multiplier, setMultiplier] = useState(1)
   const [customMultText, setCustomMultText] = useState('1')
+  const [targetServingsText, setTargetServingsText] = useState(
+    String(Math.max(1, Math.round(recipe.servings))),
+  )
   const [measureMode, setMeasureMode] = useState<MeasureMode>('volume')
   const [highAltitude, setHighAltitude] = useState(isDrink ? false : defaultHighAltitudeOn)
   const [checkedIngredients, setCheckedIngredients] = useState<Set<string>>(new Set())
@@ -78,9 +81,12 @@ export function RecipeCardView({
 
   // Reset mode when switching recipes or between food/drink
   useEffect(() => {
+    setMultiplier(1)
+    setCustomMultText('1')
+    setTargetServingsText(String(Math.max(1, Math.round(recipe.servings))))
     setMeasureMode('volume')
     if (isDrink) setHighAltitude(false)
-  }, [recipe.id, isDrink])
+  }, [recipe.id, recipe.servings, isDrink])
 
   const storageKey = `checklist:${isPublicShare ? 'share' : 'app'}:${recipe.id}`
 
@@ -159,12 +165,19 @@ export function RecipeCardView({
     const clamped = Math.min(50, Math.max(0.1, next))
     setMultiplier(clamped)
     setCustomMultText(String(Number(clamped.toFixed(2))))
+    setTargetServingsText(String(Math.max(1, Math.round(recipe.servings * clamped))))
   }
 
   const scaledServingsNumber = recipe.servings * multiplier
+  const wholeServings = Math.max(1, Math.round(scaledServingsNumber))
+  const maxWholeServings = Math.min(500, Math.max(1, Math.round(recipe.servings * 50)))
   const handleTargetServingsChange = (target: number) => {
-    if (!Number.isFinite(target) || target <= 0) return
-    applyMultiplier(computeMultiplierFromServings(recipe.servings, target))
+    if (!Number.isFinite(target) || target < 1) return
+    const whole = Math.min(maxWholeServings, Math.max(1, Math.round(target)))
+    const nextMult = computeMultiplierFromServings(recipe.servings, whole)
+    setMultiplier(nextMult)
+    setCustomMultText(String(Number(nextMult.toFixed(2))))
+    setTargetServingsText(String(whole))
   }
 
   const toggleIngredient = (id: string) => {
@@ -488,44 +501,59 @@ export function RecipeCardView({
                     const val = Number(e.target.value)
                     if (Number.isFinite(val) && val >= 0.1 && val <= 50) {
                       setMultiplier(val)
+                      setTargetServingsText(String(Math.max(1, Math.round(recipe.servings * val))))
                     }
                   }}
-                  className="w-12 bg-transparent text-center text-sm font-semibold text-espresso focus:outline-none"
+                  className="no-spinner w-12 bg-transparent text-center text-sm font-semibold text-espresso focus:outline-none"
                 />
                 <span className="text-xs font-semibold text-espresso-muted">×</span>
               </div>
             </div>
 
-            {/* Target Servings Stepper */}
-            <div className="flex items-center gap-2 rounded-xl border border-border-warm bg-paper px-2.5 py-1.5">
-              <span className="text-xs font-medium text-espresso-muted">Target:</span>
+            {/* Target Servings Stepper (whole servings) */}
+            <div className="flex items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-2.5 py-1.5">
+              <span className="mr-0.5 text-xs font-medium text-espresso-muted">Target:</span>
               <button
                 type="button"
-                onClick={() => handleTargetServingsChange(Math.max(1, Math.round(scaledServingsNumber) - 1))}
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-cream text-espresso hover:bg-cream-deep"
+                disabled={wholeServings <= 1}
+                onClick={() => handleTargetServingsChange(wholeServings - 1)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg bg-cream text-espresso transition hover:bg-cream-deep disabled:opacity-35"
                 aria-label="Decrease target servings"
               >
                 <Minus className="h-3.5 w-3.5" />
               </button>
               <input
-                type="number"
-                min="0.5"
-                max="500"
-                step="1"
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 aria-label="Target servings"
-                value={Number(scaledServingsNumber.toFixed(1))}
-                onChange={(e) => handleTargetServingsChange(Number(e.target.value))}
-                className="w-12 bg-transparent text-center text-sm font-semibold text-espresso focus:outline-none"
+                value={targetServingsText}
+                onChange={(e) => {
+                  const digitsOnly = e.target.value.replace(/[^0-9]/g, '')
+                  setTargetServingsText(digitsOnly)
+                  if (digitsOnly) {
+                    const parsed = Number.parseInt(digitsOnly, 10)
+                    if (Number.isFinite(parsed) && parsed >= 1) {
+                      const whole = Math.min(maxWholeServings, parsed)
+                      const nextMult = computeMultiplierFromServings(recipe.servings, whole)
+                      setMultiplier(nextMult)
+                      setCustomMultText(String(Number(nextMult.toFixed(2))))
+                    }
+                  }
+                }}
+                onBlur={() => setTargetServingsText(String(wholeServings))}
+                className="w-10 bg-transparent text-center text-sm font-semibold text-espresso focus:outline-none"
               />
               <button
                 type="button"
-                onClick={() => handleTargetServingsChange(Math.round(scaledServingsNumber) + 1)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-cream text-espresso hover:bg-cream-deep"
+                disabled={wholeServings >= maxWholeServings}
+                onClick={() => handleTargetServingsChange(wholeServings + 1)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg bg-cream text-espresso transition hover:bg-cream-deep disabled:opacity-35"
                 aria-label="Increase target servings"
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
-              <span className="text-xs text-espresso-muted">{scaledYieldUnit}</span>
+              <span className="ml-0.5 text-xs text-espresso-muted">{scaledYieldUnit}</span>
             </div>
           </div>
 

@@ -6,7 +6,6 @@ import {
   Plus,
   Settings,
   Sparkles,
-  Trash2,
   UserRound,
 } from 'lucide-react'
 import { useAppContext } from './AppContext'
@@ -89,17 +88,8 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <Link
-              to="/trash"
-              title="Recently Deleted"
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-espresso-soft transition hover:bg-cream-deep hover:text-espresso"
-              aria-label="Recently deleted recipes"
-            >
-              <Trash2 className="h-4 w-4" />
-            </Link>
-
-            <Link
               to="/settings"
-              title="Settings & Backups"
+              title="Settings, Trash & Backups"
               className="flex h-9 w-9 items-center justify-center rounded-xl text-espresso-soft transition hover:bg-cream-deep hover:text-espresso"
               aria-label="Settings"
             >

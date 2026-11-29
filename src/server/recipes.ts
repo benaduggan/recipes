@@ -546,8 +546,51 @@ function hydrateRecipe(
   }
 }
 
-function buildSnapshot(recipe: Recipe): RecipeSnapshot {
+function canonicalizeSnapshot(snapshot: RecipeSnapshot): RecipeSnapshot {
   return {
+    recipeType: normalizeRecipeType(snapshot.recipeType),
+    title: snapshot.title,
+    description: snapshot.description || null,
+    notes: snapshot.notes || null,
+    servings: snapshot.servings,
+    servingsUnit: snapshot.servingsUnit || 'servings',
+    prepTimeMin: snapshot.prepTimeMin ?? null,
+    cookTimeMin: snapshot.cookTimeMin ?? null,
+    ovenTempF: snapshot.ovenTempF ?? null,
+    panSize: snapshot.panSize || null,
+    scalingNotes: snapshot.scalingNotes || null,
+    altitudeEnabled: Boolean(snapshot.altitudeEnabled),
+    altitudeTempF: snapshot.altitudeTempF ?? null,
+    altitudeCookTimeNote: snapshot.altitudeCookTimeNote || null,
+    altitudeNotes: snapshot.altitudeNotes || null,
+    heroPhotoId: snapshot.heroPhotoId || null,
+    sourceUrl: snapshot.sourceUrl || null,
+    ingredients: snapshot.ingredients.map((ing, idx) => ({
+      sortOrder: idx,
+      sectionHeader: ing.sectionHeader || null,
+      quantity: ing.quantity ?? null,
+      quantityMax: ing.quantityMax ?? null,
+      unit: ing.unit || null,
+      weightGrams: ing.weightGrams ?? null,
+      weightIsEstimated: Boolean(ing.weightIsEstimated),
+      name: ing.name,
+      note: ing.note || null,
+      badge: ing.badge || null,
+      altitudeNote: ing.altitudeNote || null,
+    })),
+    steps: snapshot.steps.map((step, idx) => ({
+      sortOrder: idx,
+      sectionHeader: step.sectionHeader || null,
+      body: step.body,
+    })),
+    tags: Array.from(new Set(snapshot.tags.map(normalizeTagName).filter(Boolean))).sort((a, b) =>
+      a.localeCompare(b),
+    ),
+  }
+}
+
+function buildSnapshot(recipe: Recipe): RecipeSnapshot {
+  return canonicalizeSnapshot({
     recipeType: recipe.recipeType,
     title: recipe.title,
     description: recipe.description,
@@ -568,7 +611,48 @@ function buildSnapshot(recipe: Recipe): RecipeSnapshot {
     ingredients: recipe.ingredients.map(({ id: _id, recipeId: _rid, ...rest }) => rest),
     steps: recipe.steps.map(({ id: _id, recipeId: _rid, ...rest }) => rest),
     tags: recipe.tags.map((t) => t.name),
-  }
+  })
+}
+
+function buildSnapshotFromInput(input: RecipeInput, fallbackHeroPhotoId: string | null): RecipeSnapshot {
+  return canonicalizeSnapshot({
+    recipeType: normalizeRecipeType(input.recipeType),
+    title: input.title,
+    description: input.description || null,
+    notes: input.notes || null,
+    servings: input.servings,
+    servingsUnit: input.servingsUnit || 'servings',
+    prepTimeMin: input.prepTimeMin ?? null,
+    cookTimeMin: input.cookTimeMin ?? null,
+    ovenTempF: input.ovenTempF ?? null,
+    panSize: input.panSize || null,
+    scalingNotes: input.scalingNotes || null,
+    altitudeEnabled: Boolean(input.altitudeEnabled),
+    altitudeTempF: input.altitudeTempF ?? null,
+    altitudeCookTimeNote: input.altitudeCookTimeNote || null,
+    altitudeNotes: input.altitudeNotes || null,
+    heroPhotoId: input.heroPhotoId !== undefined ? input.heroPhotoId || null : fallbackHeroPhotoId,
+    sourceUrl: input.sourceUrl || null,
+    ingredients: input.ingredients.map((ing, idx) => ({
+      sortOrder: idx,
+      sectionHeader: ing.sectionHeader || null,
+      quantity: ing.quantity ?? null,
+      quantityMax: ing.quantityMax ?? null,
+      unit: ing.unit || null,
+      weightGrams: ing.weightGrams ?? null,
+      weightIsEstimated: Boolean(ing.weightIsEstimated),
+      name: ing.name,
+      note: ing.note || null,
+      badge: ing.badge || null,
+      altitudeNote: ing.altitudeNote || null,
+    })),
+    steps: input.steps.map((step, idx) => ({
+      sortOrder: idx,
+      sectionHeader: step.sectionHeader || null,
+      body: step.body,
+    })),
+    tags: input.tags,
+  })
 }
 
 function upsertRecipeTags(recipeId: string, rawTags: string[]): void {
@@ -676,16 +760,23 @@ export function updateRecipe(id: string, input: RecipeInput): Recipe {
     throw new Error(`Recipe not found: ${id}`)
   }
 
+  const priorSnapshot = buildSnapshot(prior)
+  const nextSnapshot = buildSnapshotFromInput(input, prior.heroPhotoId)
+
+  // Skip no-op saves so unchanged submits don't create duplicate revisions
+  if (JSON.stringify(priorSnapshot) === JSON.stringify(nextSnapshot)) {
+    return prior
+  }
+
   const ts = nowIso()
 
   const tx = sqlite.transaction(() => {
     // 1. Save full prior state snapshot before modifying
-    const snapshot = buildSnapshot(prior)
     db.insert(recipeRevisions)
       .values({
         id: nanoid(12),
         recipeId: id,
-        snapshotJson: JSON.stringify(snapshot),
+        snapshotJson: JSON.stringify(priorSnapshot),
         editedBy: input.authorName,
         createdAt: ts,
       })

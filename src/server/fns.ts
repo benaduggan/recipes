@@ -220,6 +220,7 @@ export const getSettingsPageDataFn = createServerFn({ method: 'GET' }).handler(a
   return {
     settings: getAppSettings(),
     backups: listBackups(),
+    deletedCount: listDeletedRecipes().length,
   }
 })
 

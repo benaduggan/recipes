@@ -14,6 +14,8 @@ import { formatShortDate } from '@/lib/utils'
 import { useAppContext } from '@/components/AppContext'
 
 export const Route = createFileRoute('/_app/recipes/$recipeId_/history')({
+  staleTime: 0,
+  gcTime: 0,
   loader: async ({ params }) => {
     return listRevisionsFn({ data: { recipeId: params.recipeId } })
   },
@@ -90,7 +92,7 @@ function RecipeHistoryPage() {
       await restoreRevisionFn({
         data: { recipeId: recipe.id, revisionId, authorName: name },
       })
-      await router.invalidate()
+      router.clearCache()
       await navigate({ to: '/recipes/$recipeId', params: { recipeId: recipe.id } })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to restore version')

@@ -2,12 +2,14 @@ import React, { useState } from 'react'
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   DatabaseBackup,
   Loader2,
   Mountain,
   ShieldCheck,
   Sparkles,
+  Trash2,
   UserRound,
 } from 'lucide-react'
 import {
@@ -212,6 +214,38 @@ function SettingsPage() {
           <span className="font-mono text-xs text-espresso-muted">
             Model: {initial.settings.aiModel}
           </span>
+        </div>
+      </section>
+
+      {/* Recently Deleted Recipes */}
+      <section className="recipe-paper rounded-3xl p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Trash2 className="h-5 w-5 text-rust" />
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-xl font-semibold text-espresso">
+                  Recently Deleted
+                </h2>
+                {initial.deletedCount > 0 && (
+                  <span className="rounded-full bg-rust-soft px-2.5 py-0.5 text-xs font-semibold text-rust">
+                    {initial.deletedCount}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-espresso-muted">
+                Restore deleted recipes or permanently remove them from the book.
+              </p>
+            </div>
+          </div>
+
+          <Link
+            to="/trash"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border-warm bg-cream px-4 py-2 text-xs font-semibold text-espresso transition hover:border-rust/40 hover:bg-cream-deep"
+          >
+            View Deleted Recipes
+            <ArrowRight className="h-3.5 w-3.5 text-rust" />
+          </Link>
         </div>
       </section>
 

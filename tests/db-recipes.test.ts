@@ -75,6 +75,15 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
     )
     expect(listRecipes({ tags: ['holiday', 'nonexistent'] })).toHaveLength(0)
 
+    // No-op update (even with tags reordered) should NOT create a revision or bump updatedAt
+    const noopResult = updateRecipe(created.id, {
+      ...SAMPLE_CORN_CASSEROLE,
+      tags: [...SAMPLE_CORN_CASSEROLE.tags].reverse(),
+      authorName: 'Alex',
+    })
+    expect(noopResult.updatedAt).toBe(created.updatedAt)
+    expect(listRecipeRevisions(created.id)).toHaveLength(0)
+
     // Update recipe -> snapshot saved before edit
     const updated = updateRecipe(created.id, {
       ...SAMPLE_CORN_CASSEROLE,

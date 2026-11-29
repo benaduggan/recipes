@@ -6,6 +6,10 @@ import { getRecipeFn, listTagsFn, updateRecipeFn } from '@/server/fns'
 import type { RecipeInput } from '@/lib/types'
 
 export const Route = createFileRoute('/_app/recipes/$recipeId_/edit')({
+  staleTime: 0,
+  gcTime: 0,
+  preloadStaleTime: 0,
+  preloadGcTime: 0,
   loader: async ({ params }) => {
     const [{ recipe, settings }, tags] = await Promise.all([
       getRecipeFn({ data: { id: params.recipeId } }),
@@ -37,7 +41,7 @@ function EditRecipePage() {
 
   const handleUpdate = async (input: RecipeInput) => {
     await updateRecipeFn({ data: { id: recipe.id, input } })
-    await router.invalidate()
+    router.clearCache()
     await navigate({ to: '/recipes/$recipeId', params: { recipeId: recipe.id } })
   }
 
@@ -61,12 +65,13 @@ function EditRecipePage() {
       </div>
 
       <RecipeEditor
+        key={`${recipe.id}:${recipe.updatedAt}`}
         mode="edit"
         existingRecipe={recipe}
         existingTags={tags}
         altitudeFt={settings.defaultAltitudeFt}
         onSubmit={handleUpdate}
-        onPhotosChanged={() => router.invalidate()}
+        onPhotosChanged={() => router.clearCache()}
         onCancel={() =>
           navigate({ to: '/recipes/$recipeId', params: { recipeId: recipe.id } })
         }

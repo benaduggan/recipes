@@ -123,13 +123,14 @@ function RecipeDetailPage() {
     await softDeleteRecipeFn({
       data: { id: recipe.id, authorName: authorName || undefined },
     })
-    await router.invalidate()
+    router.clearCache()
     await navigate({ to: '/' })
   }
 
   const handlePromoteHero = async (photoId: string) => {
     if (!recipe) return
     await promotePhotoToHeroFn({ data: { recipeId: recipe.id, photoId } })
+    router.clearCache()
     await reloadRecipe()
   }
 
@@ -191,6 +192,7 @@ function RecipeDetailPage() {
             <Link
               to="/recipes/$recipeId/edit"
               params={{ recipeId: recipe.id }}
+              preload={false}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-3 py-1.5 text-xs font-semibold text-espresso transition hover:border-rust/50 hover:bg-butter-soft/50"
             >
               <Edit3 className="h-3.5 w-3.5 text-rust" />

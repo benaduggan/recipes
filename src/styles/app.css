@@ -53,6 +53,18 @@
     0 8px 24px -12px rgba(43, 29, 20, 0.08);
 }
 
+/* Hide native browser spin buttons on compact custom steppers */
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.no-spinner {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 /* Clean custom scrollbar for kitchen drawers */
 .thin-scroll::-webkit-scrollbar {
   width: 6px;

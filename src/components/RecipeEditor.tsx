@@ -7,6 +7,7 @@ import {
   GripVertical,
   Loader2,
   Martini,
+  Minus,
   Mountain,
   Plus,
   Scale,
@@ -500,7 +501,7 @@ export function RecipeEditor({
       title: title.trim(),
       description: description.trim() || null,
       notes: notes.trim() || null,
-      servings: Math.max(0.5, Number(servings) || (isDrink ? 1 : 4)),
+      servings: Math.max(1, Math.round(Number(servings)) || (isDrink ? 1 : 4)),
       servingsUnit: servingsUnit.trim() || (isDrink ? 'cocktail' : 'servings'),
       prepTimeMin: prepTimeMin.trim() ? Math.round(Number(prepTimeMin)) : null,
       cookTimeMin: cookTimeMin.trim() ? Math.round(Number(cookTimeMin)) : null,
@@ -633,14 +634,45 @@ export function RecipeEditor({
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
                 Base Yield *
               </label>
-              <input
-                type="number"
-                step="0.5"
-                min="0.5"
-                value={servings}
-                onChange={(e) => setServings(e.target.value)}
-                className="w-full rounded-xl border border-border-warm bg-cream/50 px-3 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
-              />
+              <div className="flex items-center justify-between rounded-xl border border-border-warm bg-cream/50 px-1.5 py-1 focus-within:border-rust focus-within:bg-paper">
+                <button
+                  type="button"
+                  disabled={(Number.parseInt(servings, 10) || 1) <= 1}
+                  onClick={() =>
+                    setServings(String(Math.max(1, (Number.parseInt(servings, 10) || 1) - 1)))
+                  }
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-paper text-espresso shadow-2xs transition hover:bg-cream-deep disabled:opacity-35"
+                  aria-label="Decrease base yield"
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  aria-label="Base yield"
+                  value={servings}
+                  onChange={(e) => setServings(e.target.value.replace(/[^0-9]/g, ''))}
+                  onBlur={() => {
+                    const parsed = Number.parseInt(servings, 10)
+                    setServings(
+                      String(Number.isFinite(parsed) && parsed >= 1 ? Math.min(1000, parsed) : isDrink ? 1 : 4),
+                    )
+                  }}
+                  className="w-14 bg-transparent text-center text-sm font-semibold text-espresso focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={(Number.parseInt(servings, 10) || 1) >= 1000}
+                  onClick={() =>
+                    setServings(String(Math.min(1000, (Number.parseInt(servings, 10) || 0) + 1)))
+                  }
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-paper text-espresso shadow-2xs transition hover:bg-cream-deep disabled:opacity-35"
+                  aria-label="Increase base yield"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
@@ -1117,7 +1149,7 @@ export function RecipeEditor({
                   {!isDrink && (
                     <input
                       type="text"
-                      placeholder="High-altitude delta note"
+                      placeholder="High-altitude adjustment (optional)"
                       value={row.altitudeNote}
                       onChange={(e) =>
                         setIngredients((prev) =>

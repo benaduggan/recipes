@@ -9,6 +9,8 @@ import {
 import { formatShortDate } from '@/lib/utils'
 
 export const Route = createFileRoute('/_app/trash')({
+  staleTime: 0,
+  gcTime: 0,
   loader: async () => listDeletedRecipesFn(),
   component: TrashPage,
 })
@@ -24,6 +26,7 @@ function TrashPage() {
     try {
       await restoreDeletedRecipeFn({ data: { id } })
       setItems((prev) => prev.filter((r) => r.id !== id))
+      router.clearCache()
       await router.invalidate()
     } finally {
       setBusyId(null)
@@ -42,6 +45,7 @@ function TrashPage() {
     try {
       await permanentlyDeleteRecipeFn({ data: { id } })
       setItems((prev) => prev.filter((r) => r.id !== id))
+      router.clearCache()
       await router.invalidate()
     } finally {
       setBusyId(null)
@@ -52,11 +56,11 @@ function TrashPage() {
     <div className="mx-auto max-w-3xl space-y-5">
       <div>
         <Link
-          to="/"
+          to="/settings"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-espresso-muted hover:text-rust"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Recipes
+          Back to Settings
         </Link>
         <div className="mt-1 flex items-center gap-2.5">
           <Trash2 className="h-6 w-6 text-rust" />

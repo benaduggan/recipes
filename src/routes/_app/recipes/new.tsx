@@ -1,5 +1,5 @@
 import React from 'react'
-import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { RecipeEditor } from '@/components/RecipeEditor'
 import {
@@ -23,6 +23,7 @@ export const Route = createFileRoute('/_app/recipes/new')({
 function NewRecipePage() {
   const { tags, settings } = Route.useLoaderData()
   const navigate = useNavigate()
+  const router = useRouter()
 
   const handleCreate = async (
     input: RecipeInput,
@@ -40,6 +41,7 @@ function NewRecipePage() {
       await fetch('/api/uploads', { method: 'POST', body: fd })
     }
 
+    router.clearCache()
     await navigate({ to: '/recipes/$recipeId', params: { recipeId: created.id } })
   }
 

@@ -314,7 +314,7 @@ export function RecipeCardView({
 
       {/* Editorial Header */}
       <div className="border-b border-border-warm px-4 py-5 sm:px-8 sm:py-8">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div className="min-w-0 flex-1">
             {(isDrink || recipe.tags.length > 0) && (
               <div className="mb-3 flex flex-wrap items-center gap-1.5">
@@ -452,7 +452,11 @@ export function RecipeCardView({
             </div>
           </div>
 
-          {headerActions && <div className="flex max-w-full flex-wrap items-center gap-2">{headerActions}</div>}
+          {headerActions && (
+            <div className="flex max-w-full flex-wrap items-center gap-2 md:shrink-0 md:justify-end">
+              {headerActions}
+            </div>
+          )}
         </div>
 
         {/* Metadata Strip */}

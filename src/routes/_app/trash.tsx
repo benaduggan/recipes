@@ -86,7 +86,7 @@ function TrashPage() {
           {items.map((recipe) => (
             <div
               key={recipe.id}
-              className="recipe-paper flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4 sm:p-5"
+              className="recipe-paper flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-5"
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -106,7 +106,7 @@ function TrashPage() {
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={busyId === recipe.id}

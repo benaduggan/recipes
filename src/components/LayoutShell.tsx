@@ -199,8 +199,8 @@ export function LayoutShell({ children }: { children: React.ReactNode }) {
           role="alert"
           className="border-b border-butter bg-butter-soft/95 text-espresso"
         >
-          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 text-xs sm:px-6">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className="mx-auto flex max-w-5xl flex-col gap-2 px-4 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-2.5 sm:px-6">
+            <div className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
               <ShieldAlert className="h-4 w-4 shrink-0 text-rust" />
               <span className="leading-snug">
                 <strong className="font-semibold">Your sign-in session expired.</strong> Re-sign in

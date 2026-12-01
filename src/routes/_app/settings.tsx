@@ -414,7 +414,7 @@ function SettingsPage() {
 
       {/* Recently Deleted Recipes */}
       <section className="recipe-paper rounded-3xl p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-2.5">
             <Trash2 className="h-5 w-5 shrink-0 text-rust" />
             <div className="min-w-0">
@@ -446,7 +446,7 @@ function SettingsPage() {
 
       {/* Automated SQLite Backups */}
       <section className="recipe-paper rounded-3xl p-5 sm:p-6">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-3 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-2.5">
             <DatabaseBackup className="h-5 w-5 shrink-0 text-sage" />
             <div className="min-w-0">

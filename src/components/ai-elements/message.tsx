@@ -37,7 +37,7 @@ export function MessageContent({
   return (
     <div
       className={cn(
-        'max-w-[90%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
+        'max-w-[90%] min-w-0 break-words rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
         from === 'user'
           ? 'rounded-br-sm bg-espresso text-cream whitespace-pre-wrap'
           : 'rounded-bl-sm border border-border-warm bg-cream/75 text-espresso',
@@ -136,7 +136,7 @@ export function MessageResponse({
   return (
     <div
       className={cn(
-        'min-w-0 break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
+        'min-w-0 break-words [&_code]:break-words [&_pre]:overflow-x-auto [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
         className,
       )}
     >

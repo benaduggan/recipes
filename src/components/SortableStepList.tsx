@@ -261,7 +261,7 @@ function SortableStepSectionRow({
         onChange={(e) => onChangeTitle(e.target.value)}
         placeholder={isDrink ? 'Section (e.g. Shake & Strain)' : 'Section (e.g. For the Sauce)'}
         aria-label="Instruction section header"
-        className="flex-1 rounded-lg bg-transparent px-1.5 py-0.5 font-display text-sm font-semibold uppercase tracking-wider text-rust placeholder:font-sans placeholder:text-xs placeholder:font-medium placeholder:normal-case placeholder:tracking-normal placeholder:text-espresso-muted/60 focus:bg-paper focus:outline-none focus:ring-1 focus:ring-rust/40"
+        className="min-w-0 flex-1 rounded-lg bg-transparent px-1.5 py-0.5 font-display text-sm font-semibold uppercase tracking-wider text-rust placeholder:font-sans placeholder:text-xs placeholder:font-medium placeholder:normal-case placeholder:tracking-normal placeholder:text-espresso-muted/60 focus:bg-paper focus:outline-none focus:ring-1 focus:ring-rust/40"
       />
 
       <button

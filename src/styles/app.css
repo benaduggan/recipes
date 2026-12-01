@@ -53,6 +53,7 @@
     background-image: radial-gradient(rgba(138, 114, 96, 0.06) 1px, transparent 0);
     background-size: 24px 24px;
     min-height: 100dvh;
+    overflow-x: clip;
   }
 
   h1, h2, h3, .font-display {

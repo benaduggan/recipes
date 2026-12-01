@@ -34,7 +34,10 @@ export function PromptInput({
   return (
     <form
       onSubmit={handleSubmit}
-      className={cn('border-t border-border-warm bg-cream/65 p-3', className)}
+      className={cn(
+        'border-t border-border-warm bg-cream/65 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]',
+        className,
+      )}
     >
       {headerSlot}
       <div className="flex items-end gap-2">
@@ -51,7 +54,7 @@ export function PromptInput({
             }
           }}
           placeholder={placeholder}
-          className="max-h-28 flex-1 resize-none rounded-xl border border-border-warm bg-paper px-3 py-2 text-sm text-espresso placeholder:text-espresso-muted/70 focus:border-rust focus:outline-none"
+          className="max-h-28 min-w-0 flex-1 resize-none rounded-xl border border-border-warm bg-paper px-3 py-2 text-sm text-espresso placeholder:text-espresso-muted/70 focus:border-rust focus:outline-none"
         />
         {isBusy && onStop ? (
           <button

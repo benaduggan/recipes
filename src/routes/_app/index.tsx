@@ -447,7 +447,7 @@ function HomePage() {
                         </span>
                       )}
                     </div>
-                    <h2 className="font-display text-2xl font-semibold leading-snug text-espresso transition group-hover:text-rust">
+                    <h2 className="line-clamp-3 break-words font-display text-xl font-semibold leading-snug text-espresso transition group-hover:text-rust sm:text-2xl">
                       <Link
                         to="/recipes/$recipeId"
                         params={{ recipeId: recipe.id }}
@@ -463,9 +463,9 @@ function HomePage() {
                   </div>
                 )}
 
-                <div className="flex flex-1 flex-col p-5">
+                <div className="flex flex-1 flex-col p-4 sm:p-5">
                   {recipe.heroPhoto && (
-                    <h2 className="font-display text-xl font-semibold leading-snug text-espresso transition group-hover:text-rust">
+                    <h2 className="break-words font-display text-xl font-semibold leading-snug text-espresso transition group-hover:text-rust">
                       <Link
                         to="/recipes/$recipeId"
                         params={{ recipeId: recipe.id }}
@@ -480,7 +480,7 @@ function HomePage() {
                   {recipe.description && (
                     <p
                       className={cn(
-                        'line-clamp-4 text-sm leading-relaxed text-espresso-soft',
+                        'line-clamp-4 break-words text-sm leading-relaxed text-espresso-soft',
                         recipe.heroPhoto && 'mt-1.5',
                       )}
                     >
@@ -489,9 +489,9 @@ function HomePage() {
                   )}
 
                   {recipe.matchedRemix && (
-                    <div className="mt-2 inline-flex w-fit items-center gap-1 rounded-full border border-plum/25 bg-plum-soft px-2.5 py-0.5 text-[11px] font-semibold text-plum">
-                      <GitFork className="h-3 w-3" />
-                      Matched in {recipe.matchedRemix.remixLabel}
+                    <div className="mt-2 inline-flex max-w-full w-fit items-center gap-1 rounded-full border border-plum/25 bg-plum-soft px-2.5 py-0.5 text-[11px] font-semibold text-plum">
+                      <GitFork className="h-3 w-3 shrink-0" />
+                      <span className="truncate">Matched in {recipe.matchedRemix.remixLabel}</span>
                     </div>
                   )}
 

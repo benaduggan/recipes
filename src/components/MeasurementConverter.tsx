@@ -142,15 +142,15 @@ export function MeasurementConverter() {
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-2 border-b border-border-warm bg-cream/85 px-4 py-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-butter-soft text-rust ring-1 ring-butter/60">
               <Scale className="h-4 w-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="font-display text-base font-semibold leading-tight text-espresso">
                 Quick Converter
               </div>
-              <div className="text-[11px] font-medium text-espresso-muted">
+              <div className="truncate text-[11px] font-medium text-espresso-muted">
                 Fractions, decimals, pantry weights &amp; oven temps
               </div>
             </div>
@@ -159,7 +159,7 @@ export function MeasurementConverter() {
           <button
             type="button"
             onClick={() => setConverterOpen(false)}
-            className="rounded-lg p-1.5 text-espresso-muted transition hover:bg-cream-deep hover:text-espresso"
+            className="shrink-0 rounded-lg p-1.5 text-espresso-muted transition hover:bg-cream-deep hover:text-espresso"
             aria-label="Close Quick Converter"
           >
             <X className="h-5 w-5" />
@@ -275,7 +275,7 @@ export function MeasurementConverter() {
               <div className="rounded-xl border border-border-warm bg-cream/40 px-3 py-2.5">
                 <label
                   htmlFor="converter-ingredient-select"
-                  className="mb-1 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-espresso-muted"
+                  className="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted"
                 >
                   <span>
                     {tab === 'volume'
@@ -638,7 +638,7 @@ export function MeasurementConverter() {
         </div>
 
         {/* Collapsible Quick Cheat Sheet Footer */}
-        <div className="border-t border-border-warm bg-cream/65 px-4 py-2.5">
+        <div className="border-t border-border-warm bg-cream/65 px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={() => setShowCheatSheet((v) => !v)}

@@ -86,17 +86,17 @@ function TrashPage() {
           {items.map((recipe) => (
             <div
               key={recipe.id}
-              className="recipe-paper flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5"
+              className="recipe-paper flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4 sm:p-5"
             >
-              <div>
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-display text-xl font-semibold text-espresso">
+                  <h2 className="break-words font-display text-xl font-semibold text-espresso">
                     {recipe.title}
                   </h2>
                   {recipe.parentRecipeId && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-plum-soft px-2.5 py-0.5 text-[11px] font-semibold text-plum">
-                      <GitFork className="h-3 w-3" />
-                      {recipe.remixLabel || 'Remix'}
+                    <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-plum-soft px-2.5 py-0.5 text-[11px] font-semibold text-plum">
+                      <GitFork className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{recipe.remixLabel || 'Remix'}</span>
                     </span>
                   )}
                 </div>
@@ -106,7 +106,7 @@ function TrashPage() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   disabled={busyId === recipe.id}

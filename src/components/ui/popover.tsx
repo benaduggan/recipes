@@ -8,14 +8,15 @@ const PopoverTrigger = PopoverPrimitive.Trigger
 const PopoverContent = React.forwardRef<
   React.ComponentRef<typeof PopoverPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>
->(({ className, align = 'end', sideOffset = 6, ...props }, ref) => (
+>(({ className, align = 'end', sideOffset = 6, collisionPadding = 12, ...props }, ref) => (
   <PopoverPrimitive.Portal>
     <PopoverPrimitive.Content
       ref={ref}
       align={align}
       sideOffset={sideOffset}
+      collisionPadding={collisionPadding}
       className={cn(
-        'recipe-paper z-50 w-72 rounded-2xl border border-border-warm bg-paper p-4 text-espresso shadow-xl outline-none',
+        'recipe-paper z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-border-warm bg-paper p-4 text-espresso shadow-xl outline-none',
         'data-[state=open]:animate-in data-[state=closed]:animate-out',
         className,
       )}

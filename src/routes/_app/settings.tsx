@@ -204,18 +204,18 @@ function SettingsPage() {
               Local dev mode (no reverse-proxy auth headers detected). Stored in this browser&rsquo;s
               localStorage for recipes, edits, and cooking notes.
             </p>
-            <form onSubmit={handleSaveName} className="flex gap-2">
+            <form onSubmit={handleSaveName} className="flex flex-col gap-2 sm:flex-row">
               <input
                 type="text"
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
                 placeholder="e.g. Alex"
                 maxLength={80}
-                className="flex-1 rounded-xl border border-border-warm bg-cream/50 px-3.5 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
+                className="min-w-0 flex-1 rounded-xl border border-border-warm bg-cream/50 px-3.5 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-espresso px-4 py-2 text-xs font-semibold text-paper hover:bg-rust"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-espresso px-4 py-2 text-xs font-semibold text-paper hover:bg-rust"
               >
                 {savedName && <Check className="h-3.5 w-3.5" />}
                 {savedName ? 'Saved' : 'Save Name'}
@@ -292,24 +292,24 @@ function SettingsPage() {
           >
             {initial.settings.aiConfigured ? 'Connected via OpenRouter' : 'OPENROUTER_API_KEY not set'}
           </span>
-          <span className="font-mono text-xs text-espresso-muted">
+          <span className="break-all font-mono text-xs text-espresso-muted">
             Model: {initial.settings.aiModel}
           </span>
         </div>
       </section>
 
       {/* Feedback & Recipe Requests (logged by Sue) */}
-      <section className="recipe-paper rounded-3xl p-6">
+      <section className="recipe-paper rounded-3xl p-5 sm:p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <MessageSquarePlus className="h-5 w-5 text-rust" />
-            <div>
-              <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <MessageSquarePlus className="h-5 w-5 shrink-0 text-rust" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-display text-xl font-semibold text-espresso">
                   Feedback &amp; Recipe Requests
                 </h2>
                 {openFeedbackCount > 0 && (
-                  <span className="rounded-full bg-butter-soft px-2.5 py-0.5 text-xs font-semibold text-espresso">
+                  <span className="shrink-0 rounded-full bg-butter-soft px-2.5 py-0.5 text-xs font-semibold text-espresso">
                     {openFeedbackCount} open
                   </span>
                 )}
@@ -353,20 +353,20 @@ function SettingsPage() {
                           {item.submittedBy} · {formatShortDate(item.createdAt)}
                         </span>
                         {item.pageContext && (
-                          <span className="truncate text-[11px] text-espresso-muted/80">
+                          <span className="max-w-full truncate text-[11px] text-espresso-muted/80">
                             · {item.pageContext}
                           </span>
                         )}
                       </div>
                       <div
-                        className={`text-sm font-semibold text-espresso ${
+                        className={`break-words text-sm font-semibold text-espresso ${
                           isResolved ? 'line-through' : ''
                         }`}
                       >
                         {item.summary}
                       </div>
                       {item.details && item.details !== item.summary && (
-                        <p className="whitespace-pre-wrap text-xs leading-relaxed text-espresso-soft">
+                        <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-espresso-soft">
                           {item.details}
                         </p>
                       )}
@@ -413,17 +413,17 @@ function SettingsPage() {
       </section>
 
       {/* Recently Deleted Recipes */}
-      <section className="recipe-paper rounded-3xl p-6">
+      <section className="recipe-paper rounded-3xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Trash2 className="h-5 w-5 text-rust" />
-            <div>
-              <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Trash2 className="h-5 w-5 shrink-0 text-rust" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-display text-xl font-semibold text-espresso">
                   Recently Deleted
                 </h2>
                 {initial.deletedCount > 0 && (
-                  <span className="rounded-full bg-rust-soft px-2.5 py-0.5 text-xs font-semibold text-rust">
+                  <span className="shrink-0 rounded-full bg-rust-soft px-2.5 py-0.5 text-xs font-semibold text-rust">
                     {initial.deletedCount}
                   </span>
                 )}
@@ -436,7 +436,7 @@ function SettingsPage() {
 
           <Link
             to="/trash"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border-warm bg-cream px-4 py-2 text-xs font-semibold text-espresso transition hover:border-rust/40 hover:bg-cream-deep"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border-warm bg-cream px-4 py-2 text-xs font-semibold text-espresso transition hover:border-rust/40 hover:bg-cream-deep"
           >
             View Deleted Recipes
             <ArrowRight className="h-3.5 w-3.5 text-rust" />
@@ -445,11 +445,11 @@ function SettingsPage() {
       </section>
 
       {/* Automated SQLite Backups */}
-      <section className="recipe-paper rounded-3xl p-6">
+      <section className="recipe-paper rounded-3xl p-5 sm:p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <DatabaseBackup className="h-5 w-5 text-sage" />
-            <div>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <DatabaseBackup className="h-5 w-5 shrink-0 text-sage" />
+            <div className="min-w-0">
               <h2 className="font-display text-xl font-semibold text-espresso">
                 SQLite Backups
               </h2>
@@ -464,7 +464,7 @@ function SettingsPage() {
             type="button"
             disabled={backingUp}
             onClick={handleBackupNow}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-sage px-4 py-2 text-xs font-semibold text-paper transition hover:bg-sage/90 disabled:opacity-50"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-sage px-4 py-2 text-xs font-semibold text-paper transition hover:bg-sage/90 disabled:opacity-50"
           >
             {backingUp ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -476,7 +476,7 @@ function SettingsPage() {
         </div>
 
         {backupMessage && (
-          <div className="mb-3 rounded-xl bg-sage-soft px-3.5 py-2 text-xs font-medium text-sage">
+          <div className="mb-3 break-words rounded-xl bg-sage-soft px-3.5 py-2 text-xs font-medium text-sage">
             {backupMessage}
           </div>
         )}
@@ -490,10 +490,12 @@ function SettingsPage() {
             {backups.map((b) => (
               <li
                 key={b.filename}
-                className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                className="flex flex-col gap-0.5 px-4 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-3"
               >
-                <span className="font-mono font-medium text-espresso">{b.filename}</span>
-                <span className="text-espresso-muted">
+                <span className="min-w-0 break-all font-mono font-medium text-espresso sm:truncate">
+                  {b.filename}
+                </span>
+                <span className="shrink-0 text-espresso-muted">
                   {formatBytes(b.sizeBytes)} · {formatShortDate(b.createdAt)}
                 </span>
               </li>

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import {
   ArrowLeft,
@@ -19,6 +19,7 @@ import {
   RecipeEditor,
   type RecipeEditorInitialData,
 } from '@/components/RecipeEditor'
+import { setUnsavedEditsDirty } from '@/lib/auth-recovery'
 import { uploadPendingPhotos } from '@/lib/uploads'
 import type { RecipeInput } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -92,6 +93,14 @@ function ImportRecipePage() {
   const [draft, setDraft] = useState<RecipeEditorInitialData | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const hasPendingImportInput = rawText.trim().length > 0 || photoPreviews.length > 0
+  useEffect(() => {
+    setUnsavedEditsDirty('import-form', hasPendingImportInput)
+    return () => {
+      setUnsavedEditsDirty('import-form', false)
+    }
+  }, [hasPendingImportInput])
 
   const handleSelectPhotos = async (files: FileList | null) => {
     if (!files) return
@@ -207,6 +216,7 @@ function ImportRecipePage() {
         <RecipeEditor
           mode="create"
           initialData={draft}
+          initialDirty
           existingTags={tags}
           altitudeFt={settings.defaultAltitudeFt}
           onSubmit={handleSaveDraft}
@@ -249,16 +259,16 @@ function ImportRecipePage() {
         </div>
       )}
 
-      <section className="recipe-paper rounded-3xl p-5 sm:p-7">
+      <section className="recipe-paper rounded-3xl p-4 sm:p-7">
         {/* Mode Tabs */}
-        <div className="mb-5 grid grid-cols-3 gap-2 rounded-2xl border border-border-warm bg-cream/70 p-1.5">
+        <div className="mb-5 grid grid-cols-3 gap-1.5 rounded-2xl border border-border-warm bg-cream/70 p-1.5 sm:gap-2">
           {(
             [
-              ['text', 'Paste Text', FileText, false],
-              ['photo', 'Upload Photo(s)', Camera, false],
-              ['url', 'From URL', Globe, true],
+              ['text', 'Paste Text', 'Paste Text', FileText, false],
+              ['photo', 'Upload Photo(s)', 'Photos', Camera, false],
+              ['url', 'From URL', 'URL', Globe, true],
             ] as const
-          ).map(([key, label, Icon, comingSoon]) => (
+          ).map(([key, label, shortLabel, Icon, comingSoon]) => (
             <button
               key={key}
               type="button"
@@ -267,14 +277,15 @@ function ImportRecipePage() {
                 setError(null)
               }}
               className={cn(
-                'inline-flex flex-wrap items-center justify-center gap-1.5 rounded-xl px-2.5 py-2.5 text-xs font-semibold transition sm:px-3 sm:text-sm',
+                'inline-flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-center text-xs font-semibold transition sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm',
                 tab === key
                   ? 'bg-espresso text-paper shadow-xs'
                   : 'text-espresso-soft hover:text-espresso',
               )}
             >
               <Icon className="h-4 w-4 shrink-0" />
-              <span>{label}</span>
+              <span className="hidden sm:inline">{label}</span>
+              <span className="sm:hidden">{shortLabel}</span>
               {comingSoon && (
                 <span
                   className={cn(

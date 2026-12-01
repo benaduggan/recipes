@@ -75,7 +75,7 @@ Recipes intentionally avoids building an internal user/password system. Instead,
 
 ### Defense-in-Depth Public Share Links
 
-When someone clicks **Share Public Link** on a recipe, it generates a revocable `/share/<24-char-token>` URL. To let recipients outside your auth group view *only* that shared card without exposing anything else:
+Every recipe automatically comes with a ready-to-share `/share/<24-char-token>` URL (which can be rotated anytime from the **Share** modal). To let recipients outside your auth group view *only* that shared card without exposing anything else:
 
 1. Allow **only `GET` and `HEAD`** requests without auth for:
    - `/share/*` — read-only recipe card (SSR-rendered, `noindex`, zero navigation, zero comments, zero AI, and zero client `/_serverFn/*` calls)

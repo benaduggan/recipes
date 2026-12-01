@@ -152,16 +152,31 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
       uploadedBy: 'Sam',
     })
 
-    // Private by default
-    expect(r1.shareToken).toBeNull()
+    // Ready-to-go share token is automatically provisioned on recipe creation
+    expect(r1.shareToken).toBeTruthy()
+    expect(r1.shareToken!.length).toBeGreaterThanOrEqual(20)
+    expect(r2.shareToken).toBeTruthy()
+    expect(r2.shareToken).not.toBe(r1.shareToken)
 
-    const token = generateShareToken(r1.id)
-    expect(token.length).toBeGreaterThanOrEqual(20)
+    // Backfill guarantees legacy recipes without a share_token receive one on DB init
+    const sqlite = getSqlite()
+    sqlite.prepare('UPDATE recipes SET share_token = NULL WHERE id = ?').run(r2.id)
+    expect(getRecipeById(r2.id)?.shareToken).toBeNull()
+    closeDbForTests()
+    expect(getRecipeById(r2.id)?.shareToken).toBeTruthy()
 
-    const shared = getRecipeByShareToken(token)
+    const initialToken = r1.shareToken!
+    const shared = getRecipeByShareToken(initialToken)
     expect(shared).not.toBeNull()
     expect(shared!.id).toBe(r1.id)
     expect(shared!.comments).toHaveLength(0)
+
+    // Regenerating rotates the link and invalidates the previous token
+    const token = generateShareToken(r1.id)
+    expect(token.length).toBeGreaterThanOrEqual(20)
+    expect(token).not.toBe(initialToken)
+    expect(getRecipeByShareToken(initialToken)).toBeNull()
+    expect(getRecipeByShareToken(token)?.id).toBe(r1.id)
 
     // Scoped media checks
     expect(getScopedSharePhoto(token, galleryPhoto.id)?.id).toBe(galleryPhoto.id)

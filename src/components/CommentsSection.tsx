@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Camera,
   Check,
@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Comment, Photo } from '@/lib/types'
+import { setUnsavedEditsDirty } from '@/lib/auth-recovery'
 import { formatRelativeDate } from '@/lib/utils'
 import { useAppContext } from './AppContext'
 import { Lightbox, type LightboxPhoto } from './Lightbox'
@@ -55,6 +56,15 @@ export function CommentsSection({
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const hasCommentDraft =
+    body.trim().length > 0 || pendingFiles.length > 0 || editingId !== null
+  useEffect(() => {
+    setUnsavedEditsDirty('comments-form', hasCommentDraft)
+    return () => {
+      setUnsavedEditsDirty('comments-form', false)
+    }
+  }, [hasCommentDraft])
 
   const allCommentPhotos = useMemo(() => {
     const flat: LightboxPhoto[] = []
@@ -177,15 +187,15 @@ export function CommentsSection({
   }
 
   return (
-    <section className="recipe-paper mt-8 rounded-3xl p-5 sm:p-8" aria-labelledby="comments-heading">
-      <div className="mb-6 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <MessageSquareHeart className="h-5 w-5 text-rust" />
-          <h2 id="comments-heading" className="font-display text-2xl font-semibold text-espresso">
+    <section className="recipe-paper mt-8 rounded-3xl p-4 sm:p-8" aria-labelledby="comments-heading">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <MessageSquareHeart className="h-5 w-5 shrink-0 text-rust" />
+          <h2 id="comments-heading" className="font-display text-xl font-semibold text-espresso sm:text-2xl">
             Kitchen Notes &amp; &ldquo;I Made This&rdquo; Log
           </h2>
         </div>
-        <span className="rounded-full bg-cream-deep px-3 py-1 text-xs font-semibold text-espresso-soft">
+        <span className="shrink-0 whitespace-nowrap rounded-full bg-cream-deep px-3 py-1 text-xs font-semibold text-espresso-soft">
           {comments.length} {comments.length === 1 ? 'note' : 'notes'}
         </span>
       </div>
@@ -205,12 +215,12 @@ export function CommentsSection({
                 className="rounded-2xl border border-border-warm bg-cream/45 p-4"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-butter-soft font-display text-xs font-bold text-espresso">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-butter-soft font-display text-xs font-bold text-espresso">
                       {comment.authorName.charAt(0).toUpperCase()}
                     </span>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="text-sm font-semibold text-espresso">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="break-words text-sm font-semibold text-espresso">
                         {comment.authorName}
                       </span>
                       <span className="text-xs text-espresso-muted">
@@ -225,20 +235,20 @@ export function CommentsSection({
                               ? `Switch to ${comment.recipeLabel} remix`
                               : 'Switch to Original recipe'
                           }
-                          className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition ${
+                          className={`inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition ${
                             comment.recipeId === recipeId
                               ? 'border-plum/35 bg-plum-soft text-plum'
                               : 'border-border-warm bg-paper text-espresso-soft hover:border-plum/45 hover:bg-plum-soft/60 hover:text-plum'
                           }`}
                         >
-                          <GitFork className="h-2.5 w-2.5 text-plum" />
-                          {comment.recipeLabel || 'Original'}
+                          <GitFork className="h-2.5 w-2.5 shrink-0 text-plum" />
+                          <span className="truncate">{comment.recipeLabel || 'Original'}</span>
                         </button>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -288,7 +298,7 @@ export function CommentsSection({
                     </div>
                   </div>
                 ) : (
-                  <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-espresso">
+                  <p className="mt-2.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-espresso">
                     {comment.body}
                   </p>
                 )}
@@ -314,7 +324,7 @@ export function CommentsSection({
                               type="button"
                               onClick={() => handlePromoteHero(photo.id)}
                               title="Promote to recipe hero photo"
-                              className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-espresso/80 px-2 py-1 text-[10px] font-semibold text-cream opacity-0 backdrop-blur-xs transition group-hover:opacity-100 hover:bg-espresso"
+                              className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-espresso/80 px-2 py-1 text-[10px] font-semibold text-cream opacity-100 backdrop-blur-xs transition hover:bg-espresso focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
                             >
                               <Star className="h-3 w-3 text-butter" />
                               Hero

@@ -116,7 +116,7 @@ function RecipeHistoryPage() {
           Back to {recipe.remixLabel ? `${recipe.title} (${recipe.remixLabel})` : recipe.title}
         </Link>
         <div className="mt-1 flex items-center gap-2.5">
-          <History className="h-6 w-6 text-rust" />
+          <History className="h-6 w-6 shrink-0 text-rust" />
           <h1 className="font-display text-3xl font-semibold text-espresso">
             Revision History
           </h1>
@@ -145,11 +145,11 @@ function RecipeHistoryPage() {
             const isExpanded = expandedId === rev.id
 
             return (
-              <div key={rev.id} className="recipe-paper rounded-2xl p-5">
+              <div key={rev.id} className="recipe-paper rounded-2xl p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="rounded-full bg-cream-deep px-2.5 py-0.5 text-xs font-semibold text-espresso">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="shrink-0 rounded-full bg-cream-deep px-2.5 py-0.5 text-xs font-semibold text-espresso">
                         Snapshot #{revisions.length - idx}
                       </span>
                       <span className="text-xs text-espresso-muted">
@@ -159,14 +159,14 @@ function RecipeHistoryPage() {
                     <div className="mt-1 text-xs text-espresso-muted">
                       {formatShortDate(rev.createdAt)}
                     </div>
-                    <ul className="mt-2.5 list-disc space-y-0.5 pl-4 text-xs text-espresso-soft">
+                    <ul className="mt-2.5 list-disc space-y-0.5 pl-4 text-xs break-words text-espresso-soft">
                       {diffs.map((line) => (
                         <li key={line}>{line}</li>
                       ))}
                     </ul>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setExpandedId(isExpanded ? null : rev.id)}

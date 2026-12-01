@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import Database from 'better-sqlite3'
 import { drizzle, type BetterSQLite3Database } from 'drizzle-orm/better-sqlite3'
@@ -184,6 +185,22 @@ function initializeSchema(sqlite: Database.Database): void {
   }
   sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_recipes_recipe_type ON recipes(recipe_type)`)
   sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_recipes_parent_recipe_id ON recipes(parent_recipe_id)`)
+
+  // Backfill ready-to-go public share tokens for any existing recipes missing one
+  const recipesWithoutShareToken = sqlite
+    .prepare(`SELECT id FROM recipes WHERE share_token IS NULL`)
+    .all() as Array<{ id: string }>
+  if (recipesWithoutShareToken.length > 0) {
+    const updateShareToken = sqlite.prepare(
+      `UPDATE recipes SET share_token = ? WHERE id = ? AND share_token IS NULL`,
+    )
+    const backfill = sqlite.transaction((rows: Array<{ id: string }>) => {
+      for (const row of rows) {
+        updateShareToken.run(crypto.randomBytes(18).toString('base64url'), row.id)
+      }
+    })
+    backfill(recipesWithoutShareToken)
+  }
 
   // Ensure default altitude settings exist (high-altitude mode OFF by default)
   sqlite

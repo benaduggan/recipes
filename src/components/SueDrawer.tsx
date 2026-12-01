@@ -46,6 +46,7 @@ import {
 import { AiRemixProposalSchema, type AiRemixProposal, type RecipeType } from '@/lib/types'
 import { formatMultiplier } from '@/lib/scaling'
 import { cn, formatRelativeDate } from '@/lib/utils'
+import { isAuthExpiredError } from '@/lib/auth-recovery'
 import { createRecipeFn, generateChatTitleAiFn } from '@/server/fns'
 
 const RECIPE_QUICK_PROMPTS = [
@@ -87,6 +88,9 @@ function formatMeasureModeLabel(mode: string, isDrink: boolean): string {
 
 function formatChatError(err: Error | undefined): string | null {
   if (!err) return null
+  if (isAuthExpiredError(err)) {
+    return 'Your sign-in session expired. Click “Sign in (new tab)” or reload the page, then try again.'
+  }
   const raw = err.message || 'Something went wrong'
   try {
     const parsed = JSON.parse(raw) as { error?: string }
@@ -900,9 +904,9 @@ export function SueDrawer() {
                           key={partKey}
                           className="w-[92%] rounded-2xl border border-plum/30 bg-paper p-3.5 shadow-xs"
                         >
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1 rounded-full bg-plum-soft px-2.5 py-0.5 text-[11px] font-semibold text-plum">
-                              <GitFork className="h-3 w-3" />
+                              <GitFork className="h-3 w-3 shrink-0" />
                               Proposed Remix
                             </span>
                             <span className="text-[11px] text-espresso-muted">
@@ -911,10 +915,10 @@ export function SueDrawer() {
                             </span>
                           </div>
 
-                          <div className="mt-2 font-display text-base font-semibold text-espresso">
+                          <div className="mt-2 break-words font-display text-base font-semibold text-espresso">
                             {proposal.remixLabel}
                           </div>
-                          <p className="mt-1 text-xs leading-relaxed text-espresso-soft">
+                          <p className="mt-1 break-words text-xs leading-relaxed text-espresso-soft">
                             {proposal.remixNote}
                           </p>
 

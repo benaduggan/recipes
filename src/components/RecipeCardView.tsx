@@ -313,7 +313,7 @@ export function RecipeCardView({
       )}
 
       {/* Editorial Header */}
-      <div className="border-b border-border-warm px-5 py-6 sm:px-8 sm:py-8">
+      <div className="border-b border-border-warm px-4 py-5 sm:px-8 sm:py-8">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1">
             {(isDrink || recipe.tags.length > 0) && (
@@ -346,12 +346,12 @@ export function RecipeCardView({
               </div>
             )}
 
-            <h1 className="font-display text-3xl font-semibold tracking-tight text-espresso sm:text-4xl">
+            <h1 className="break-words font-display text-3xl font-semibold tracking-tight text-espresso sm:text-4xl">
               {recipe.title}
             </h1>
 
             {recipe.description && (
-              <p className="mt-2.5 max-w-2xl text-base leading-relaxed text-espresso-soft">
+              <p className="mt-2.5 max-w-2xl break-words text-base leading-relaxed text-espresso-soft">
                 {recipe.description}
               </p>
             )}
@@ -452,7 +452,7 @@ export function RecipeCardView({
             </div>
           </div>
 
-          {headerActions && <div className="flex shrink-0 flex-wrap items-center gap-2">{headerActions}</div>}
+          {headerActions && <div className="flex max-w-full flex-wrap items-center gap-2">{headerActions}</div>}
         </div>
 
         {/* Metadata Strip */}
@@ -540,16 +540,21 @@ export function RecipeCardView({
             </div>
           </div>
 
-          <div className="col-span-2 rounded-2xl border border-border-warm bg-cream/70 px-3.5 py-3 sm:col-span-1">
+          <div
+            className={cn(
+              'rounded-2xl border border-border-warm bg-cream/70 px-3.5 py-3',
+              !showOvenTemp && 'col-span-2 sm:col-span-1',
+            )}
+          >
             <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
               {isDrink ? (
-                <Martini className="h-3.5 w-3.5 text-rust" />
+                <Martini className="h-3.5 w-3.5 shrink-0 text-rust" />
               ) : (
-                <UtensilsCrossed className="h-3.5 w-3.5 text-rust" />
+                <UtensilsCrossed className="h-3.5 w-3.5 shrink-0 text-rust" />
               )}
               {isDrink ? 'Glassware & Tools' : 'Pan / Dish'}
             </div>
-            <div className="mt-1 text-sm font-semibold leading-snug text-espresso">
+            <div className="mt-1 break-words text-sm font-semibold leading-snug text-espresso">
               {recipe.panSize || '—'}
             </div>
           </div>
@@ -557,7 +562,7 @@ export function RecipeCardView({
       </div>
 
       {/* Interactive Kitchen Controls Toolbar */}
-      <div className="border-b border-border-warm bg-cream/55 px-5 py-4 sm:px-8">
+      <div className="border-b border-border-warm bg-cream/55 px-4 py-4 sm:px-8">
         <div className="flex flex-col gap-4">
           {/* Row 1: Batch Scaling + Target Servings */}
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -608,13 +613,13 @@ export function RecipeCardView({
             </div>
 
             {/* Target Servings Stepper (whole servings) */}
-            <div className="flex items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-2.5 py-1.5">
-              <span className="mr-0.5 text-xs font-medium text-espresso-muted">Target:</span>
+            <div className="flex max-w-full items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-2.5 py-1.5">
+              <span className="mr-0.5 shrink-0 text-xs font-medium text-espresso-muted">Target:</span>
               <button
                 type="button"
                 disabled={wholeServings <= 1}
                 onClick={() => handleTargetServingsChange(wholeServings - 1)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-cream text-espresso transition hover:bg-cream-deep disabled:opacity-35"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-cream text-espresso transition hover:bg-cream-deep disabled:opacity-35"
                 aria-label="Decrease target servings"
               >
                 <Minus className="h-3.5 w-3.5" />
@@ -639,27 +644,27 @@ export function RecipeCardView({
                   }
                 }}
                 onBlur={() => setTargetServingsText(String(wholeServings))}
-                className="w-10 bg-transparent text-center text-sm font-semibold text-espresso focus:outline-none"
+                className="w-10 shrink-0 bg-transparent text-center text-sm font-semibold text-espresso focus:outline-none"
               />
               <button
                 type="button"
                 disabled={wholeServings >= maxWholeServings}
                 onClick={() => handleTargetServingsChange(wholeServings + 1)}
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-cream text-espresso transition hover:bg-cream-deep disabled:opacity-35"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-cream text-espresso transition hover:bg-cream-deep disabled:opacity-35"
                 aria-label="Increase target servings"
               >
                 <Plus className="h-3.5 w-3.5" />
               </button>
-              <span className="ml-0.5 text-xs text-espresso-muted">{scaledYieldUnit}</span>
+              <span className="ml-0.5 min-w-0 truncate text-xs text-espresso-muted">{scaledYieldUnit}</span>
             </div>
           </div>
 
           {/* Row 2: Measurement Toggle + High Altitude Toggle + Copy Recipe */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex max-w-full flex-wrap items-center gap-2.5">
               {/* Measurement segmented pill (drink-aware vs food) */}
               <div
-                className="inline-flex items-center rounded-full border border-border-warm bg-paper p-0.5"
+                className="inline-flex max-w-full flex-wrap items-center rounded-2xl border border-border-warm bg-paper p-0.5 sm:rounded-full"
                 role="group"
                 aria-label="Measurement units"
               >
@@ -761,7 +766,7 @@ export function RecipeCardView({
               {/* High Altitude Pill Toggle */}
               {hasAltitudeData && (
                 <div
-                  className="inline-flex items-center rounded-full border border-border-warm bg-paper p-0.5"
+                  className="inline-flex max-w-full flex-wrap items-center rounded-2xl border border-border-warm bg-paper p-0.5 sm:rounded-full"
                   role="group"
                   aria-label="Altitude mode"
                 >
@@ -769,7 +774,7 @@ export function RecipeCardView({
                     type="button"
                     onClick={() => setHighAltitude(false)}
                     className={cn(
-                      'rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                      'rounded-full px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition sm:px-3',
                       !highAltitude
                         ? 'bg-espresso text-paper'
                         : 'text-espresso-soft hover:text-espresso',
@@ -781,14 +786,20 @@ export function RecipeCardView({
                     type="button"
                     onClick={() => setHighAltitude(true)}
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition',
+                      'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap transition sm:px-3',
                       highAltitude
                         ? 'bg-alpine text-paper shadow-xs'
                         : 'text-alpine hover:bg-alpine-soft',
                     )}
                   >
-                    <Mountain className="h-3.5 w-3.5" />
-                    High Altitude ({altitudeFt.toLocaleString()} ft)
+                    <Mountain className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      High Altitude
+                      <span className="hidden sm:inline">
+                        {' '}
+                        ({altitudeFt.toLocaleString()} ft)
+                      </span>
+                    </span>
                   </button>
                 </div>
               )}
@@ -847,10 +858,10 @@ export function RecipeCardView({
       </div>
 
       {/* Main Content: Ingredients + Instructions */}
-      <div className="grid gap-8 px-5 py-7 sm:px-8 lg:grid-cols-12">
+      <div className="grid gap-8 px-4 py-6 sm:px-8 sm:py-7 lg:grid-cols-12">
         {/* Ingredients Column */}
-        <section className="lg:col-span-5" aria-labelledby="ingredients-heading">
-          <div className="mb-4 flex items-center justify-between gap-2">
+        <section className="min-w-0 lg:col-span-5" aria-labelledby="ingredients-heading">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 id="ingredients-heading" className="font-display text-2xl font-semibold text-espresso">
                 Ingredients
@@ -956,8 +967,8 @@ export function RecipeCardView({
         </section>
 
         {/* Instructions Column */}
-        <section className="lg:col-span-7" aria-labelledby="steps-heading">
-          <div className="mb-4 flex items-center justify-between gap-2">
+        <section className="min-w-0 lg:col-span-7" aria-labelledby="steps-heading">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 id="steps-heading" className="font-display text-2xl font-semibold text-espresso">
               Instructions
             </h2>
@@ -1030,7 +1041,7 @@ export function RecipeCardView({
                       </span>
                       <p
                         className={cn(
-                          'pt-0.5 text-[15px] leading-relaxed text-espresso',
+                          'min-w-0 flex-1 break-words pt-0.5 text-[15px] leading-relaxed text-espresso',
                           isDone && 'line-through text-espresso-muted',
                         )}
                       >
@@ -1045,16 +1056,16 @@ export function RecipeCardView({
 
           {/* Notes & Variations */}
           {noteParagraphs.length > 0 && (
-            <div className="mt-7 rounded-2xl border border-border-warm bg-cream/55 p-5">
+            <div className="mt-7 rounded-2xl border border-border-warm bg-cream/55 p-4 sm:p-5">
               <div className="mb-3 flex items-center gap-2">
-                <BookOpen className="h-4 w-4 text-rust" />
+                <BookOpen className="h-4 w-4 shrink-0 text-rust" />
                 <h3 className="font-display text-lg font-semibold text-espresso">
                   Notes &amp; Variations
                 </h3>
               </div>
               <div className="space-y-3 text-sm leading-relaxed text-espresso-soft">
                 {noteParagraphs.map((para, i) => (
-                  <p key={i} className="whitespace-pre-line">
+                  <p key={i} className="whitespace-pre-line break-words">
                     {para}
                   </p>
                 ))}

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   Camera,
@@ -28,6 +28,7 @@ import {
   type IngredientRowItem,
   type StepListItem,
 } from '@/lib/editor-lists'
+import { setUnsavedEditsDirty } from '@/lib/auth-recovery'
 import { cn } from '@/lib/utils'
 import { useAppContext } from './AppContext'
 import { SortableIngredientList } from './SortableIngredientList'
@@ -88,6 +89,8 @@ interface RecipeEditorProps {
   mode: 'create' | 'edit'
   existingRecipe?: Recipe
   initialData?: RecipeEditorInitialData
+  /** Treat the form as dirty immediately (e.g. an unsaved AI-imported or Sue-drafted recipe). */
+  initialDirty?: boolean
   existingTags: Tag[]
   altitudeFt: number
   onSubmit: (
@@ -102,6 +105,7 @@ export function RecipeEditor({
   mode,
   existingRecipe,
   initialData,
+  initialDirty = false,
   existingTags,
   altitudeFt,
   onSubmit,
@@ -198,6 +202,74 @@ export function RecipeEditor({
   const [aiBanner, setAiBanner] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const formSignature = useMemo(
+    () =>
+      JSON.stringify({
+        remixLabel,
+        remixNote,
+        recipeType,
+        title,
+        description,
+        notes,
+        servings,
+        servingsUnit,
+        prepTimeMin,
+        cookTimeMin,
+        ovenTempF,
+        panSize,
+        scalingNotes,
+        sourceUrl,
+        altitudeEnabled,
+        altitudeTempF,
+        altitudeCookTimeNote,
+        altitudeNotes,
+        ingredientItems,
+        quickAddText,
+        stepItems,
+        selectedTags,
+        tagInput,
+        pendingPhotoCount: pendingPhotos.length,
+      }),
+    [
+      remixLabel,
+      remixNote,
+      recipeType,
+      title,
+      description,
+      notes,
+      servings,
+      servingsUnit,
+      prepTimeMin,
+      cookTimeMin,
+      ovenTempF,
+      panSize,
+      scalingNotes,
+      sourceUrl,
+      altitudeEnabled,
+      altitudeTempF,
+      altitudeCookTimeNote,
+      altitudeNotes,
+      ingredientItems,
+      quickAddText,
+      stepItems,
+      selectedTags,
+      tagInput,
+      pendingPhotos.length,
+    ],
+  )
+  const initialSignatureRef = useRef<string | null>(null)
+  if (initialSignatureRef.current === null) {
+    initialSignatureRef.current = formSignature
+  }
+  const isDirty = initialDirty || formSignature !== initialSignatureRef.current
+
+  useEffect(() => {
+    setUnsavedEditsDirty('recipe-editor', isDirty)
+    return () => {
+      setUnsavedEditsDirty('recipe-editor', false)
+    }
+  }, [isDirty])
 
   const handleRecipeTypeChange = (next: RecipeType) => {
     setRecipeType(next)
@@ -650,18 +722,18 @@ export function RecipeEditor({
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div className="flex flex-col justify-between">
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
                 Base Yield *
               </label>
-              <div className="flex items-center justify-between rounded-xl border border-border-warm bg-cream/50 px-1.5 py-1 focus-within:border-rust focus-within:bg-paper">
+              <div className="flex items-center justify-between gap-1 rounded-xl border border-border-warm bg-cream/50 px-1.5 py-1 focus-within:border-rust focus-within:bg-paper">
                 <button
                   type="button"
                   disabled={(Number.parseInt(servings, 10) || 1) <= 1}
                   onClick={() =>
                     setServings(String(Math.max(1, (Number.parseInt(servings, 10) || 1) - 1)))
                   }
-                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-paper text-espresso shadow-2xs transition hover:bg-cream-deep disabled:opacity-35"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-paper text-espresso shadow-2xs transition hover:bg-cream-deep disabled:opacity-35"
                   aria-label="Decrease base yield"
                 >
                   <Minus className="h-3.5 w-3.5" />
@@ -679,7 +751,7 @@ export function RecipeEditor({
                       String(Number.isFinite(parsed) && parsed >= 1 ? Math.min(1000, parsed) : isDrink ? 1 : 4),
                     )
                   }}
-                  className="w-14 bg-transparent text-center text-sm font-semibold text-espresso focus:outline-none"
+                  className="w-full min-w-0 flex-1 bg-transparent text-center text-sm font-semibold text-espresso focus:outline-none"
                 />
                 <button
                   type="button"
@@ -687,14 +759,14 @@ export function RecipeEditor({
                   onClick={() =>
                     setServings(String(Math.min(1000, (Number.parseInt(servings, 10) || 0) + 1)))
                   }
-                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-paper text-espresso shadow-2xs transition hover:bg-cream-deep disabled:opacity-35"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-paper text-espresso shadow-2xs transition hover:bg-cream-deep disabled:opacity-35"
                   aria-label="Increase base yield"
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
-            <div>
+            <div className="flex flex-col justify-between">
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
                 Yield Unit
               </label>
@@ -709,7 +781,7 @@ export function RecipeEditor({
           </div>
 
           <div className={cn('grid gap-2.5', isDrink ? 'grid-cols-2' : 'grid-cols-3')}>
-            <div>
+            <div className="flex flex-col justify-between">
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
                 Prep (min)
               </label>
@@ -722,7 +794,7 @@ export function RecipeEditor({
                 className="w-full rounded-xl border border-border-warm bg-cream/50 px-3 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
               />
             </div>
-            <div>
+            <div className="flex flex-col justify-between">
               <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
                 {isDrink ? 'Infuse / Steep (min)' : 'Cook (min)'}
               </label>
@@ -736,7 +808,7 @@ export function RecipeEditor({
               />
             </div>
             {!isDrink && (
-              <div>
+              <div className="flex flex-col justify-between">
                 <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted">
                   Oven (°F)
                 </label>
@@ -839,12 +911,12 @@ export function RecipeEditor({
                 }
               }}
               placeholder="Add tag (e.g. weeknight, baking)…"
-              className="flex-1 rounded-xl border border-border-warm bg-cream/50 px-3 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
+              className="min-w-0 flex-1 rounded-xl border border-border-warm bg-cream/50 px-3 py-2 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
             />
             <button
               type="button"
               onClick={() => addTag(tagInput)}
-              className="rounded-xl border border-border-warm bg-cream px-3 py-2 text-xs font-semibold text-espresso hover:bg-cream-deep"
+              className="shrink-0 rounded-xl border border-border-warm bg-cream px-3 py-2 text-xs font-semibold text-espresso hover:bg-cream-deep"
             >
               Add
             </button>
@@ -866,8 +938,8 @@ export function RecipeEditor({
         </div>
 
         {/* Photos */}
-        <div>
-          <div className="mb-3 flex items-center justify-between">
+        <div className="min-w-0">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-xl font-semibold text-espresso">Photos</h2>
             <input
               ref={photoInputRef}
@@ -908,10 +980,10 @@ export function RecipeEditor({
                   <button
                     type="button"
                     onClick={() => handleSetExistingHero(photo.id)}
-                    className={`absolute left-1.5 top-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    className={`absolute left-1.5 top-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
                       isHero
                         ? 'bg-butter text-espresso'
-                        : 'bg-espresso/75 text-cream opacity-0 group-hover:opacity-100'
+                        : 'bg-espresso/75 text-cream opacity-100 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100'
                     }`}
                   >
                     <Star className={`inline h-2.5 w-2.5 ${isHero ? 'fill-current' : ''}`} /> Hero
@@ -919,7 +991,7 @@ export function RecipeEditor({
                   <button
                     type="button"
                     onClick={() => handleDeleteExistingPhoto(photo.id)}
-                    className="absolute right-1.5 top-1.5 rounded-full bg-espresso/75 p-1 text-cream opacity-0 group-hover:opacity-100 hover:bg-rust"
+                    className="absolute right-1.5 top-1.5 rounded-full bg-espresso/75 p-1 text-cream opacity-100 transition hover:bg-rust focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
                     aria-label="Delete photo"
                   >
                     <Trash2 className="h-3 w-3" />
@@ -1103,11 +1175,11 @@ export function RecipeEditor({
       {!isDrink && (
       <section className="recipe-paper rounded-3xl border-alpine/25 p-5 sm:p-7">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-alpine-soft text-alpine">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-alpine-soft text-alpine">
               <Mountain className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2 className="font-display text-xl font-semibold text-espresso">
                 High-Altitude Adjustments ({altitudeFt.toLocaleString()} ft)
               </h2>
@@ -1186,7 +1258,7 @@ export function RecipeEditor({
       )}
 
       {/* Sticky Save Footer */}
-      <div className="recipe-paper sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-3.5">
+      <div className="recipe-paper sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5">
         <div className="text-xs text-espresso-muted">
           {authorName ? (
             <>
@@ -1209,7 +1281,7 @@ export function RecipeEditor({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2">
           {onCancel && (
             <button
               type="button"

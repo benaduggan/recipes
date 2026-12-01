@@ -37,11 +37,11 @@ export function AuthorNameModal() {
           <X className="h-5 w-5" />
         </button>
 
-        <div className="mb-4 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-butter-soft text-rust">
+        <div className="mb-4 flex items-center gap-3 pr-8">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-butter-soft text-rust">
             <UserRound className="h-5 w-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 id="author-modal-title" className="font-display text-xl font-semibold text-espresso">
               What should we call you?
             </h2>

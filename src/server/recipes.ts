@@ -991,6 +991,7 @@ export function createRecipe(input: RecipeInput): Recipe {
     db.insert(recipes)
       .values({
         id,
+        shareToken: generateCryptoShareToken(),
         parentRecipeId: resolvedParentId,
         remixLabel: resolvedParentId ? input.remixLabel?.trim() || `${input.authorName}'s Remix` : null,
         remixNote: resolvedParentId ? input.remixNote?.trim() || null : null,

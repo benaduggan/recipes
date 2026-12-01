@@ -49,11 +49,17 @@ const AutoWidthInput = React.forwardRef<HTMLInputElement, AutoWidthInputProps>(
     const displayValue = String(value ?? '')
     const mirrorText = displayValue || placeholder || ' '
     return (
-      <span className={cn('inline-grid max-w-full items-center', minWidthClass, wrapperClassName)}>
+      <span
+        className={cn(
+          'inline-grid max-w-full grid-cols-[minmax(0,1fr)] items-center overflow-hidden',
+          minWidthClass,
+          wrapperClassName,
+        )}
+      >
         <span
           aria-hidden="true"
           className={cn(
-            'invisible col-start-1 row-start-1 whitespace-pre px-1 py-0.5',
+            'invisible col-start-1 row-start-1 truncate whitespace-pre px-1 py-0.5',
             className,
           )}
         >
@@ -314,7 +320,7 @@ function SortableSectionRow({
         onChange={(e) => onChangeTitle(e.target.value)}
         placeholder={isDrink ? 'Section (e.g. Optional & Garnish)' : 'Section (e.g. For the Sauce)'}
         aria-label="Ingredient section header"
-        className="flex-1 rounded-lg bg-transparent px-1.5 py-0.5 font-display text-sm font-semibold uppercase tracking-wider text-rust placeholder:font-sans placeholder:text-xs placeholder:font-medium placeholder:normal-case placeholder:tracking-normal placeholder:text-espresso-muted/60 focus:bg-paper focus:outline-none focus:ring-1 focus:ring-rust/40"
+        className="min-w-0 flex-1 rounded-lg bg-transparent px-1.5 py-0.5 font-display text-sm font-semibold uppercase tracking-wider text-rust placeholder:font-sans placeholder:text-xs placeholder:font-medium placeholder:normal-case placeholder:tracking-normal placeholder:text-espresso-muted/60 focus:bg-paper focus:outline-none focus:ring-1 focus:ring-rust/40"
       />
 
       <button
@@ -406,10 +412,10 @@ function SortableIngredientRow({
           <GripVertical className="h-4 w-4" />
         </button>
 
-        {/* Visual checkbox cue matching RecipeCardView */}
+        {/* Visual checkbox cue matching RecipeCardView (hidden on narrow mobile to maximize input width) */}
         <span
           aria-hidden="true"
-          className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-espresso-muted/35 bg-paper"
+          className="mt-1 hidden h-5 w-5 shrink-0 items-center justify-center rounded-md border border-espresso-muted/35 bg-paper sm:flex"
         />
 
         {/* Card-like WYSIWYG inline fields */}
@@ -537,10 +543,10 @@ function SortableIngredientRow({
               type="button"
               onClick={() => setDetailsOpen(true)}
               title="Edit high-altitude adjustment"
-              className="mt-1 inline-flex items-center gap-1 rounded-lg bg-alpine-soft px-2 py-0.5 text-xs font-medium text-alpine transition hover:bg-alpine/15"
+              className="mt-1 inline-flex max-w-full items-center gap-1 rounded-lg bg-alpine-soft px-2 py-0.5 text-left text-xs font-medium break-words text-alpine transition hover:bg-alpine/15"
             >
               <Mountain className="h-3 w-3 shrink-0" />
-              {item.altitudeNote}
+              <span className="min-w-0 break-words">{item.altitudeNote}</span>
             </button>
           )}
         </div>

@@ -237,14 +237,14 @@ function RecipeDetailPage() {
                 aria-selected={active}
                 onClick={() => selectVersion(r.id)}
                 className={cn(
-                  'inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition',
+                  'inline-flex min-h-[34px] max-w-full cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-left text-xs font-semibold transition sm:px-3.5',
                   active
                     ? 'bg-plum text-paper shadow-xs'
                     : 'text-espresso-soft hover:bg-paper/80 hover:text-plum',
                 )}
               >
-                <GitFork className="h-3.5 w-3.5" />
-                <span>{r.remixLabel}</span>
+                <GitFork className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{r.remixLabel}</span>
               </button>
             )
           })}
@@ -289,7 +289,7 @@ function RecipeDetailPage() {
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-3 py-1.5 text-xs font-semibold text-espresso transition hover:border-sage hover:bg-sage-soft/60"
             >
               <Share2 className="h-3.5 w-3.5 text-sage" />
-              {activeRecipe.shareToken ? 'Shared' : 'Share'}
+              Share
             </button>
             <Link
               to="/recipes/$recipeId/edit"

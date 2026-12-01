@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
-import { Check, Copy, ExternalLink, Link2, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react'
-import { generateShareTokenFn, revokeShareTokenFn } from '@/server/fns'
+import React, { useEffect, useState } from 'react'
+import { Check, Copy, ExternalLink, Link2, Loader2, RefreshCw, ShieldCheck, X } from 'lucide-react'
+import { generateShareTokenFn } from '@/server/fns'
 
 interface ShareModalProps {
   open: boolean
@@ -23,6 +23,29 @@ export function ShareModal({
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // Defensive fallback: if a recipe ever opens without a token (e.g. legacy state), provision one automatically
+  useEffect(() => {
+    if (!open || shareToken || busy) return
+    let active = true
+    setBusy(true)
+    setError(null)
+    generateShareTokenFn({ data: { recipeId } })
+      .then((res) => {
+        if (active) onTokenChange(res.token)
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : 'Failed to prepare share link')
+        }
+      })
+      .finally(() => {
+        if (active) setBusy(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [open, shareToken, recipeId])
+
   if (!open) return null
 
   const shareUrl =
@@ -32,27 +55,15 @@ export function ShareModal({
         ? `/share/${shareToken}`
         : ''
 
-  const handleGenerate = async () => {
+  const handleRegenerate = async () => {
     setBusy(true)
     setError(null)
+    setCopied(false)
     try {
       const res = await generateShareTokenFn({ data: { recipeId } })
       onTokenChange(res.token)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate link')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleRevoke = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      await revokeShareTokenFn({ data: { recipeId } })
-      onTokenChange(null)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to revoke link')
+      setError(err instanceof Error ? err.message : 'Failed to regenerate link')
     } finally {
       setBusy(false)
     }
@@ -78,38 +89,38 @@ export function ShareModal({
       aria-labelledby="share-modal-title"
     >
       <div
-        className="recipe-paper relative w-full max-w-lg rounded-2xl p-6"
+        className="recipe-paper relative w-full max-w-lg rounded-2xl p-5 sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-4 top-4 rounded-full p-1.5 text-espresso-muted hover:bg-cream-deep hover:text-espresso"
+          className="absolute right-3.5 top-3.5 rounded-full p-1.5 text-espresso-muted hover:bg-cream-deep hover:text-espresso sm:right-4 sm:top-4"
           aria-label="Close"
         >
           <X className="h-5 w-5" />
         </button>
 
-        <div className="mb-4 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-sage-soft text-sage">
+        <div className="mb-4 flex items-center gap-3 pr-8">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sage-soft text-sage">
             <Link2 className="h-5 w-5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 id="share-modal-title" className="font-display text-xl font-semibold text-espresso">
               Share Public Link
             </h2>
-            <p className="text-xs text-espresso-muted">{recipeTitle}</p>
+            <p className="truncate text-xs text-espresso-muted">{recipeTitle}</p>
           </div>
         </div>
 
         <div className="mb-5 rounded-xl border border-sage/20 bg-sage-soft/60 p-3.5 text-xs leading-relaxed text-espresso-soft">
           <div className="mb-1 flex items-center gap-1.5 font-semibold text-sage">
-            <ShieldCheck className="h-4 w-4" />
-            Strictly read-only &amp; isolated
+            <ShieldCheck className="h-4 w-4 shrink-0" />
+            Ready to share · Read-only &amp; isolated
           </div>
-          Recipients can use batch scaling, weight/volume switching, high-altitude mode, and
-          checklists on this single card. They cannot browse other recipes, view family comments,
-          edit anything, or chat with Sue.
+          Anyone with this link can view this recipe without signing in—with batch scaling,
+          weight/volume switching, high-altitude mode, and checklists. They cannot browse other
+          recipes, view family comments, edit anything, or chat with Sue.
         </div>
 
         {error && (
@@ -120,21 +131,21 @@ export function ShareModal({
 
         {shareToken ? (
           <div className="space-y-4">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <input
                 type="text"
                 readOnly
                 value={shareUrl}
                 onFocus={(e) => e.currentTarget.select()}
-                className="flex-1 rounded-xl border border-border-warm bg-cream/70 px-3.5 py-2.5 font-mono text-xs text-espresso"
+                className="min-w-0 flex-1 rounded-xl border border-border-warm bg-cream/70 px-3.5 py-2.5 font-mono text-xs text-espresso"
               />
               <button
                 type="button"
                 onClick={handleCopy}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rust px-4 py-2.5 text-sm font-semibold text-paper transition hover:bg-rust-dark"
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-rust px-4 py-2.5 text-sm font-semibold text-paper transition hover:bg-rust-dark"
               >
                 {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? 'Copied' : 'Copy Link'}
               </button>
             </div>
 
@@ -145,47 +156,26 @@ export function ShareModal({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-sm font-medium text-alpine hover:underline"
               >
-                <ExternalLink className="h-4 w-4" />
+                <ExternalLink className="h-4 w-4 shrink-0" />
                 Open public preview
               </a>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleGenerate}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-3 py-2 text-xs font-medium text-espresso-soft hover:bg-cream-deep disabled:opacity-50"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Regenerate
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleRevoke}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rust/30 bg-rust-soft/60 px-3 py-2 text-xs font-semibold text-rust hover:bg-rust-soft disabled:opacity-50"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Revoke Link
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleRegenerate}
+                title="Generate a new link and invalidate the old one"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border-warm bg-paper px-3 py-2 text-xs font-medium text-espresso-soft hover:bg-cream-deep disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
+                New link
+              </button>
             </div>
           </div>
         ) : (
-          <div className="space-y-4">
-            <p className="text-sm text-espresso-soft">
-              This recipe is currently <strong>private</strong> to your friends &amp; family group.
-              Generate a secret URL to text it to someone outside the group.
-            </p>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={handleGenerate}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-rust px-4 py-3 text-sm font-semibold text-paper transition hover:bg-rust-dark disabled:opacity-50"
-            >
-              <Link2 className="h-4 w-4" />
-              {busy ? 'Generating…' : 'Create Public Share Link'}
-            </button>
+          <div className="flex items-center justify-center gap-2 rounded-xl border border-border-warm bg-cream/50 px-4 py-6 text-sm text-espresso-muted">
+            <Loader2 className="h-4 w-4 animate-spin text-rust" />
+            Preparing share link…
           </div>
         )}
       </div>

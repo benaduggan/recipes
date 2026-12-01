@@ -219,6 +219,7 @@ function RemixRecipePage() {
         key={`${rootRecipe.id}:${sourceRecipe.id}:${search.draft ?? 'copy'}`}
         mode="create"
         initialData={initialData}
+        initialDirty={search.draft === 'chef'}
         existingTags={tags}
         altitudeFt={settings.defaultAltitudeFt}
         onSubmit={handleCreateRemix}

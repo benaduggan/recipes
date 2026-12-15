@@ -48,6 +48,8 @@ function initializeSchema(sqlite: Database.Database): void {
       altitude_notes TEXT,
       hero_photo_id TEXT,
       source_url TEXT,
+      allergens TEXT NOT NULL DEFAULT '[]',
+      allergens_reviewed INTEGER NOT NULL DEFAULT 0,
       created_by TEXT NOT NULL,
       updated_by TEXT NOT NULL,
       created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -151,6 +153,14 @@ function initializeSchema(sqlite: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_app_feedback_status ON app_feedback(status);
     CREATE INDEX IF NOT EXISTS idx_app_feedback_created_at ON app_feedback(created_at);
 
+    CREATE TABLE IF NOT EXISTS user_profiles (
+      user_key TEXT PRIMARY KEY,
+      display_name TEXT,
+      avoid_allergens TEXT NOT NULL DEFAULT '[]',
+      dietary_notes TEXT,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
     CREATE VIRTUAL TABLE IF NOT EXISTS recipes_fts USING fts5(
       recipe_id UNINDEXED,
       title,
@@ -182,6 +192,12 @@ function initializeSchema(sqlite: Database.Database): void {
   }
   if (!recipeColumns.has('remix_note')) {
     sqlite.exec(`ALTER TABLE recipes ADD COLUMN remix_note TEXT`)
+  }
+  if (!recipeColumns.has('allergens')) {
+    sqlite.exec(`ALTER TABLE recipes ADD COLUMN allergens TEXT NOT NULL DEFAULT '[]'`)
+  }
+  if (!recipeColumns.has('allergens_reviewed')) {
+    sqlite.exec(`ALTER TABLE recipes ADD COLUMN allergens_reviewed INTEGER NOT NULL DEFAULT 0`)
   }
   sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_recipes_recipe_type ON recipes(recipe_type)`)
   sqlite.exec(`CREATE INDEX IF NOT EXISTS idx_recipes_parent_recipe_id ON recipes(parent_recipe_id)`)

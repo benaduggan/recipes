@@ -165,6 +165,7 @@ function ImportRecipePage() {
         altitudeNotes: ex.altitudeNotes,
         sourceUrl: res.sourceUrl,
         tags: ex.tags,
+        allergens: ex.allergens,
         ingredients: ex.ingredients.map((i) => ({
           ...i,
           weightIsEstimated: i.weightGrams != null,

@@ -35,19 +35,35 @@ import {
   deleteChatThread,
   extractMessagePlainText,
   getChatScopeKey,
+  getChefEditDraftKey,
   getChefRemixDraftKey,
   getLatestThreadForScope,
   loadAllChatThreads,
   updateChatThreadTitle,
   upsertChatThread,
+  type SavedEditActionState,
   type SavedRemixActionState,
   type SueChatThread,
 } from '@/lib/chat-storage'
-import { AiRemixProposalSchema, type AiRemixProposal, type RecipeType } from '@/lib/types'
+import { getAllergenShortLabel } from '@/lib/allergens'
+import { computeRecipeEditDiff, mergeRecipeEditProposal } from '@/lib/remix-diff'
+import {
+  AiRecipeEditProposalSchema,
+  AiRemixProposalSchema,
+  type AiRecipeEditProposal,
+  type AiRemixProposal,
+  type Recipe,
+  type RecipeType,
+} from '@/lib/types'
 import { formatMultiplier } from '@/lib/scaling'
 import { cn, formatRelativeDate } from '@/lib/utils'
 import { isAuthExpiredError } from '@/lib/auth-recovery'
-import { createRecipeFn, generateChatTitleAiFn } from '@/server/fns'
+import {
+  createRecipeFn,
+  generateChatTitleAiFn,
+  getRecipeFn,
+  updateRecipeFn,
+} from '@/server/fns'
 
 const RECIPE_QUICK_PROMPTS = [
   'What are good substitutions if I’m missing an ingredient?',
@@ -107,10 +123,13 @@ export function SueDrawer() {
   const {
     livePageContext,
     authorName,
+    userProfile,
     chatOpen,
     setChatOpen,
     aiConfigured,
     ensureAuthorName,
+    pendingSuePrompt,
+    consumePendingSuePrompt,
   } = useAppContext()
   const navigate = useNavigate()
   const router = useRouter()
@@ -122,6 +141,7 @@ export function SueDrawer() {
   const [loadedThreadId, setLoadedThreadId] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [remixStates, setRemixStates] = useState<Record<string, SavedRemixActionState>>({})
+  const [editStates, setEditStates] = useState<Record<string, SavedEditActionState>>({})
   const [savingProposalId, setSavingProposalId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
@@ -129,6 +149,8 @@ export function SueDrawer() {
   livePageContextRef.current = livePageContext
   const authorNameRef = useRef(authorName)
   authorNameRef.current = authorName
+  const userProfileRef = useRef(userProfile)
+  userProfileRef.current = userProfile
   const pathnameRef = useRef(location.href || location.pathname)
   pathnameRef.current = location.href || location.pathname
   const lastSignatureRef = useRef<string | null>(null)
@@ -158,6 +180,10 @@ export function SueDrawer() {
           pageContext: livePageContextRef.current,
           authorName: authorNameRef.current || undefined,
           currentPath: pathnameRef.current,
+          dietaryRestrictions: {
+            avoidAllergens: userProfileRef.current.avoidAllergens,
+            dietaryNotes: userProfileRef.current.dietaryNotes,
+          },
         }),
       }),
     [],
@@ -186,6 +212,7 @@ export function SueDrawer() {
     const target = all.find((t) => t.id === activeThreadId) ?? null
     setMessages(target?.messages ?? [])
     setRemixStates(target?.remixStates ?? {})
+    setEditStates(target?.editStates ?? {})
     setActionError(null)
     clearError()
     lastSignatureRef.current = null
@@ -222,9 +249,10 @@ export function SueDrawer() {
       scopeLabel,
       messages,
       remixStates,
+      editStates,
     })
     setThreads(updated)
-  }, [loadedThreadId, activeThreadId, status, scopeKey, scopeLabel, messages, remixStates])
+  }, [loadedThreadId, activeThreadId, status, scopeKey, scopeLabel, messages, remixStates, editStates])
 
   // Automatically generate (and once-refine if first message was very short) a crisp AI chat title
   useEffect(() => {
@@ -333,6 +361,24 @@ export function SueDrawer() {
     },
     [isBusy, clearError, sendMessage],
   )
+
+  // Auto-send contextual prompts triggered from buttons on the page (e.g. "Ask Sue for swaps")
+  useEffect(() => {
+    if (!chatOpen || !pendingSuePrompt) return
+    if (loadedThreadId !== activeThreadId || isBusy) return
+    const prompt = consumePendingSuePrompt()
+    if (!prompt) return
+    setView('chat')
+    handleSend(prompt)
+  }, [
+    chatOpen,
+    pendingSuePrompt,
+    loadedThreadId,
+    activeThreadId,
+    isBusy,
+    consumePendingSuePrompt,
+    handleSend,
+  ])
 
   const handleNewChat = () => {
     stop()
@@ -460,6 +506,8 @@ export function SueDrawer() {
           ingredients: cleanedIngredients,
           steps: cleanedSteps,
           tags: cleanedTags,
+          allergens: proposal.allergens,
+          allergensReviewed: true,
         },
       })
 
@@ -501,15 +549,91 @@ export function SueDrawer() {
     })
   }
 
+  const handleApproveAndApplyEdit = async (
+    toolCallId: string,
+    proposal: AiRecipeEditProposal,
+    targetRecipeId: string,
+  ) => {
+    const name = await ensureAuthorName(
+      'Sign your name so this edit is recorded in revision history',
+    )
+    if (!name) return
+
+    setSavingProposalId(toolCallId)
+    setActionError(null)
+    try {
+      const { recipe: latest } = await getRecipeFn({ data: { id: targetRecipeId } })
+      if (!latest) {
+        throw new Error('Could not load recipe to apply changes')
+      }
+      const mergedInput = mergeRecipeEditProposal(latest, proposal, name)
+      await updateRecipeFn({ data: { id: latest.id, input: mergedInput } })
+      setEditStates((prev) => ({
+        ...prev,
+        [toolCallId]: { status: 'applied' },
+      }))
+      router.clearCache()
+      await router.invalidate()
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not apply recipe edit')
+    } finally {
+      setSavingProposalId(null)
+    }
+  }
+
+  const handleReviewEditInEditor = async (
+    proposal: AiRecipeEditProposal,
+    targetRecipeId: string,
+  ) => {
+    setSavingProposalId(`review-${targetRecipeId}`)
+    setActionError(null)
+    try {
+      const { recipe: latest } = await getRecipeFn({ data: { id: targetRecipeId } })
+      if (!latest) {
+        throw new Error('Could not load recipe to open in editor')
+      }
+      const merged = mergeRecipeEditProposal(latest, proposal, authorName || latest.updatedBy)
+      try {
+        window.sessionStorage.setItem(getChefEditDraftKey(latest.id), JSON.stringify(merged))
+      } catch {
+        // ignore storage errors
+      }
+      setChatOpen(false)
+      await navigate({
+        to: '/recipes/$recipeId/edit',
+        params: { recipeId: latest.id },
+        search: { draft: 'chef-edit' },
+      })
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Could not prepare edit draft')
+    } finally {
+      setSavingProposalId(null)
+    }
+  }
+
   const isDrinkContext =
     livePageContext?.kind === 'recipe' && livePageContext.recipeType === 'drink'
 
-  const quickPrompts =
-    livePageContext?.kind === 'recipe'
-      ? isDrinkContext
-        ? DRINK_QUICK_PROMPTS
-        : RECIPE_QUICK_PROMPTS
-      : HOME_QUICK_PROMPTS
+  const matchingProfileAllergens = useMemo(() => {
+    if (livePageContext?.kind !== 'recipe' || userProfile.avoidAllergens.length === 0) {
+      return []
+    }
+    return livePageContext.allergens.filter((a) => userProfile.avoidAllergens.includes(a))
+  }, [livePageContext, userProfile.avoidAllergens])
+
+  const quickPrompts = useMemo(() => {
+    const base =
+      livePageContext?.kind === 'recipe'
+        ? isDrinkContext
+          ? DRINK_QUICK_PROMPTS
+          : RECIPE_QUICK_PROMPTS
+        : HOME_QUICK_PROMPTS
+    if (matchingProfileAllergens.length > 0) {
+      const label = matchingProfileAllergens.map(getAllergenShortLabel).join(' & ')
+      return [`How can I swap out ${label} in this recipe?`, ...base.slice(0, 3)]
+    }
+    return base
+  }, [livePageContext?.kind, isDrinkContext, matchingProfileAllergens])
 
   const activeRecipeDisplay =
     livePageContext?.kind === 'recipe'
@@ -876,6 +1000,61 @@ export function SueDrawer() {
                   if (isToolUIPart(part)) {
                     const toolName = getToolName(part)
 
+                    if (toolName === 'propose_edit') {
+                      const state = editStates[part.toolCallId]
+                      if (state?.status === 'dismissed') return null
+
+                      const checked = AiRecipeEditProposalSchema.safeParse(part.input)
+                      if (!checked.success) {
+                        return (
+                          <div
+                            key={partKey}
+                            className="inline-flex items-center gap-2 rounded-xl border border-rust/30 bg-butter-soft/60 px-3 py-2 text-xs font-medium text-rust"
+                          >
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            Preparing recipe edit…
+                          </div>
+                        )
+                      }
+
+                      const targetRecipeId =
+                        livePageContext?.kind === 'recipe' ? livePageContext.recipeId : null
+
+                      return (
+                        <ProposedEditCard
+                          key={partKey}
+                          toolCallId={part.toolCallId}
+                          proposal={checked.data}
+                          targetRecipeId={targetRecipeId}
+                          state={state}
+                          isBusy={
+                            savingProposalId === part.toolCallId ||
+                            savingProposalId === `review-${targetRecipeId}`
+                          }
+                          onApply={() => {
+                            if (targetRecipeId) {
+                              void handleApproveAndApplyEdit(
+                                part.toolCallId,
+                                checked.data,
+                                targetRecipeId,
+                              )
+                            }
+                          }}
+                          onReviewInEditor={() => {
+                            if (targetRecipeId) {
+                              void handleReviewEditInEditor(checked.data, targetRecipeId)
+                            }
+                          }}
+                          onDismiss={() =>
+                            setEditStates((prev) => ({
+                              ...prev,
+                              [part.toolCallId]: { status: 'dismissed' },
+                            }))
+                          }
+                        />
+                      )
+                    }
+
                     if (toolName === 'propose_remix') {
                       const state = remixStates[part.toolCallId]
                       if (state?.status === 'dismissed') return null
@@ -1134,6 +1313,148 @@ function ChatHistoryRow({
       >
         <Trash2 className="h-3.5 w-3.5" />
       </button>
+    </div>
+  )
+}
+
+function ProposedEditCard({
+  proposal,
+  targetRecipeId,
+  state,
+  isBusy,
+  onApply,
+  onReviewInEditor,
+  onDismiss,
+}: {
+  toolCallId: string
+  proposal: AiRecipeEditProposal
+  targetRecipeId: string | null
+  state?: SavedEditActionState
+  isBusy: boolean
+  onApply: () => void
+  onReviewInEditor: () => void
+  onDismiss: () => void
+}) {
+  const [liveRecipe, setLiveRecipe] = useState<Recipe | null>(null)
+  const [loadingDiff, setLoadingDiff] = useState(Boolean(targetRecipeId))
+
+  useEffect(() => {
+    if (!targetRecipeId) {
+      setLoadingDiff(false)
+      return
+    }
+    let active = true
+    setLoadingDiff(true)
+    getRecipeFn({ data: { id: targetRecipeId } })
+      .then((res) => {
+        if (active) setLiveRecipe(res.recipe)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingDiff(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [targetRecipeId])
+
+  const diff = useMemo(() => {
+    if (!liveRecipe) return null
+    const merged = mergeRecipeEditProposal(liveRecipe, proposal, liveRecipe.updatedBy)
+    return computeRecipeEditDiff(liveRecipe, merged)
+  }, [liveRecipe, proposal])
+
+  return (
+    <div className="w-[94%] rounded-2xl border border-rust/35 bg-paper p-3.5 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1 rounded-full bg-butter-soft px-2.5 py-0.5 text-[11px] font-semibold text-rust">
+          <Edit3 className="h-3 w-3 shrink-0" />
+          Proposed Edit
+        </span>
+        {diff && diff.chips.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {diff.chips.slice(0, 3).map((chip) => (
+              <span
+                key={chip}
+                className="rounded-full border border-border-warm bg-cream px-2 py-0.5 text-[10px] font-semibold text-espresso-soft"
+              >
+                {chip}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <p className="mt-2 break-words text-xs font-semibold leading-relaxed text-espresso">
+        {proposal.changeSummary}
+      </p>
+
+      {loadingDiff ? (
+        <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-espresso-muted">
+          <Loader2 className="h-3 w-3 animate-spin" />
+          Computing diff…
+        </div>
+      ) : diff && diff.details.length > 0 ? (
+        <ul className="thin-scroll mt-2.5 max-h-44 space-y-1 overflow-y-auto rounded-xl border border-border-warm/80 bg-cream/45 p-2.5 text-[11px] text-espresso-soft">
+          {diff.details.map((d, idx) => (
+            <li key={idx} className="flex items-start gap-1.5">
+              <span
+                className={cn(
+                  'mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-sm font-mono text-[10px] font-bold',
+                  d.kind === 'added'
+                    ? 'bg-sage-soft text-sage'
+                    : d.kind === 'removed'
+                      ? 'bg-rust-soft text-rust'
+                      : 'bg-butter-soft text-espresso',
+                )}
+              >
+                {d.kind === 'added' ? '+' : d.kind === 'removed' ? '-' : '~'}
+              </span>
+              <span className="min-w-0 break-words">{d.text}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {state?.status === 'applied' ? (
+        <div className="mt-3 flex items-center gap-1.5 rounded-xl bg-sage-soft px-3 py-2 text-xs font-semibold text-sage">
+          <Check className="h-3.5 w-3.5" />
+          Changes applied (previous version saved to History)
+        </div>
+      ) : targetRecipeId ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onApply}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-rust px-3 py-1.5 text-xs font-semibold text-paper transition hover:bg-rust-dark disabled:opacity-50"
+          >
+            {isBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Check className="h-3.5 w-3.5" />
+            )}
+            Apply Changes
+          </button>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onReviewInEditor}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-border-warm bg-cream px-3 py-1.5 text-xs font-semibold text-espresso transition hover:bg-cream-deep disabled:opacity-50"
+          >
+            <Edit3 className="h-3 w-3" />
+            Review in Editor
+          </button>
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={onDismiss}
+            className="ml-auto cursor-pointer rounded-lg px-2 py-1 text-xs font-medium text-espresso-muted hover:text-espresso"
+          >
+            Dismiss
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }

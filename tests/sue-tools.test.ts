@@ -52,11 +52,18 @@ describe('Sue assistant tools, global context, and app_feedback persistence', ()
       altitudeDefaultOn: false,
       library,
       currentPath: '/',
+      dietaryRestrictions: {
+        avoidAllergens: ['peanuts', 'dairy'],
+        dietaryNotes: 'No cilantro',
+      },
     }
 
     const prompt = buildKitchenAssistantSystemPrompt(null, globalContext)
     expect(prompt).toContain('You are "Sue"')
     expect(prompt).toContain('Talking to: Ben')
+    expect(prompt).toContain('Avoid: Peanuts, Dairy')
+    expect(prompt).toContain('Notes: "No cilantro"')
+    expect(prompt).toContain('check_allergens_and_swaps')
     expect(prompt).toContain('5,300 ft')
     expect(prompt).toContain('5 recipes (4 food, 1 drinks')
     expect(prompt).toContain('search_recipes')
@@ -98,6 +105,8 @@ describe('Sue assistant tools, global context, and app_feedback persistence', ()
         altitudeCookTimeNote: null,
         altitudeNotes: null,
         sourceUrl: null,
+        allergens: ['dairy', 'eggs'],
+        allergensReviewed: true,
         ingredients: [
           {
             display: '1/2 cup butter',
@@ -114,6 +123,8 @@ describe('Sue assistant tools, global context, and app_feedback persistence', ()
     )
     expect(remixPrompt).toContain('VIEWING REMIX "Brown Butter" OF "Sweet Corn Casserole"')
     expect(remixPrompt).toContain('Remix: Brown Butter (id: corn-remix-1) [currently viewing]')
+    expect(remixPrompt).toContain('Tagged Allergens: Dairy, Eggs')
+    expect(remixPrompt).toContain('propose_edit')
     expect(remixPrompt).toContain('INSTRUCTIONS (Brown Butter remix):')
     expect(remixPrompt).toContain('Brown the butter in a saucepan.')
   })
@@ -131,6 +142,26 @@ describe('Sue assistant tools, global context, and app_feedback persistence', ()
 
     const tools = createKitchenAssistantTools({ pageContext: null, globalContext })
     expect('propose_remix' in tools).toBe(false)
+    expect('propose_edit' in tools).toBe(false)
+
+    // search_recipes with excludeAllergens
+    const dairyFreeSearch = (await tools.search_recipes.execute!(
+      { excludeAllergens: ['dairy'], limit: 10 },
+      EXEC_OPTS,
+    )) as { totalMatches: number; recipes: Array<{ title: string }> }
+    expect(dairyFreeSearch.recipes.some((r) => r.title === 'Corn Casserole')).toBe(false)
+    expect(dairyFreeSearch.recipes.some((r) => r.title === 'Pomegranate Whiskey Sour')).toBe(true)
+
+    // check_allergens_and_swaps tool
+    const swapRes = (await tools.check_allergens_and_swaps.execute!(
+      { allergens: ['dairy', 'chicken'], ingredients: ['butter', 'chicken broth'], context: 'savory' },
+      EXEC_OPTS,
+    )) as {
+      detectedFromIngredients: Array<{ allergen: string }>
+      guides: Array<{ allergen: string }>
+    }
+    expect(swapRes.guides.map((g) => g.allergen)).toEqual(['dairy', 'chicken'])
+    expect(swapRes.detectedFromIngredients.map((d) => d.allergen)).toEqual(['dairy', 'chicken'])
 
     // search_recipes
     const searchRes = (await tools.search_recipes.execute!(
@@ -208,5 +239,70 @@ describe('Sue assistant tools, global context, and app_feedback persistence', ()
     deleteFeedback(fbRes.id)
     deleteFeedback(fb2.id)
     expect(listFeedback()).toHaveLength(0)
+  })
+
+  it('exposes propose_edit only on recipe pages and summarizes changed patch fields', async () => {
+    const library = getLibrarySnapshotForAi()
+    const globalContext: KitchenAssistantGlobalContext = {
+      authorName: 'Ben',
+      currentDate: 'Saturday, November 28, 2026',
+      defaultAltitudeFt: 5300,
+      altitudeDefaultOn: false,
+      library,
+    }
+
+    const recipeTools = createKitchenAssistantTools({
+      pageContext: {
+        kind: 'recipe',
+        recipeId: 'r1',
+        rootRecipeId: 'r1',
+        remixLabel: null,
+        remixNote: null,
+        recipeType: 'food',
+        title: 'Test Dish',
+        description: null,
+        notes: null,
+        tags: [],
+        remixes: [],
+        baseServings: 4,
+        servingsUnit: 'servings',
+        multiplier: 1,
+        measureMode: 'volume',
+        highAltitude: false,
+        altitudeEnabled: false,
+        altitudeFt: 5300,
+        ovenTempF: 350,
+        altitudeTempF: null,
+        prepTimeMin: 10,
+        cookTimeMin: 20,
+        panSize: null,
+        scalingNotes: null,
+        altitudeCookTimeNote: null,
+        altitudeNotes: null,
+        sourceUrl: null,
+        allergens: ['dairy'],
+        allergensReviewed: true,
+        ingredients: [],
+        steps: [],
+        recentComments: [],
+      },
+      globalContext,
+    })
+
+    expect('propose_edit' in recipeTools).toBe(true)
+    expect('propose_remix' in recipeTools).toBe(true)
+    if ('propose_edit' in recipeTools) {
+      const res = (await recipeTools.propose_edit.execute!(
+        {
+          changeSummary: 'Add eggs to allergens and bump oven temp',
+          allergens: ['dairy', 'eggs'],
+          ovenTempF: 375,
+        },
+        EXEC_OPTS,
+      )) as { status: string; changeSummary: string; changedFields: string[] }
+      expect(res.status).toBe('draft_ready')
+      expect(res.changeSummary).toBe('Add eggs to allergens and bump oven temp')
+      expect(res.changedFields).toEqual(['allergens', 'ovenTempF'])
+    }
   })
 })

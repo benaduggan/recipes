@@ -5,7 +5,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { closeDbForTests, getSqlite } from '@/server/db'
 import { SAMPLE_CORN_CASSEROLE, SAMPLE_RECIPES } from '@/server/db/seed'
 import { RecipeInputSchema } from '@/lib/types'
-import { extractHeaderIdentity, resolveAuthorName } from '@/server/identity'
+import {
+  extractHeaderIdentity,
+  resolveAuthorName,
+  resolveUserKey,
+} from '@/server/identity'
 import {
   addPhotoRecord,
   createComment,
@@ -18,6 +22,7 @@ import {
   getRecipeByShareToken,
   getRecipeFamilyBundle,
   getScopedSharePhoto,
+  getUserProfile,
   listAllTags,
   listDeletedRecipes,
   listRecipeRevisions,
@@ -30,6 +35,7 @@ import {
   softDeleteRecipe,
   updateAppSettings,
   updateRecipe,
+  upsertUserProfile,
 } from '@/server/recipes'
 import {
   listBackups,
@@ -449,5 +455,74 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
     const restoredOrphan = restoreDeletedRecipe(childRemix.id)
     expect(restoredOrphan.parentRecipeId).toBeNull()
     expect(listRecipes({}).some((r) => r.id === childRemix.id)).toBe(true)
+  })
+
+  it('persists recipe allergens, tracks revisions, filters with excludeAllergens (including safe remix rollup), and saves user dietary profiles', () => {
+    const dairyRoot = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      title: 'Allergen Filterable Tart',
+      authorName: 'Ben',
+      allergens: ['dairy', 'eggs', 'wheat', 'gluten'],
+      allergensReviewed: true,
+    })
+    expect(dairyRoot.allergens).toEqual(['dairy', 'eggs', 'wheat', 'gluten'])
+    expect(dairyRoot.allergensReviewed).toBe(true)
+
+    // Updating allergens creates a revision snapshot and restores cleanly
+    const updated = updateRecipe(dairyRoot.id, {
+      ...SAMPLE_CORN_CASSEROLE,
+      title: 'Allergen Filterable Tart',
+      authorName: 'Ellie',
+      allergens: ['dairy', 'eggs', 'wheat', 'gluten', 'tree-nuts'],
+      allergensReviewed: true,
+    })
+    expect(updated.allergens).toContain('tree-nuts')
+    const revisions = listRecipeRevisions(dairyRoot.id)
+    expect(revisions.length).toBeGreaterThanOrEqual(1)
+    const restored = restoreRecipeRevision(dairyRoot.id, revisions[0].id, 'Ben')
+    expect(restored.allergens).toEqual(['dairy', 'eggs', 'wheat', 'gluten'])
+
+    // Excluding dairy hides dairyRoot initially
+    expect(listRecipes({ excludeAllergens: ['dairy'] }).some((r) => r.id === dairyRoot.id)).toBe(
+      false,
+    )
+
+    // Adding a dairy-free remix rolls up the safe remix onto the card when dairy is excluded
+    const dairyFreeRemix = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      parentRecipeId: dairyRoot.id,
+      remixLabel: 'Dairy-Free',
+      remixNote: 'Uses plant butter and oat milk.',
+      title: 'Allergen Filterable Tart',
+      authorName: 'Ellie',
+      allergens: ['eggs', 'wheat', 'gluten'],
+      allergensReviewed: true,
+    })
+    const safeResults = listRecipes({ excludeAllergens: ['dairy'] })
+    const rolledUpSafe = safeResults.find((r) => r.id === dairyRoot.id)
+    expect(rolledUpSafe).toBeDefined()
+    expect(rolledUpSafe?.matchedRemix).toEqual({
+      id: dairyFreeRemix.id,
+      remixLabel: 'Dairy-Free',
+    })
+
+    // User dietary profile persistence & key resolution
+    const caddyHeaders = new Headers({
+      'x-token-user-name': 'Ben Duggan',
+      'x-token-user-email': 'BenADuggan@gmail.com',
+    })
+    const userKey = resolveUserKey(caddyHeaders)
+    expect(userKey).toBe('email:benaduggan@gmail.com')
+    expect(resolveUserKey(new Headers(), 'Ellie')).toBe('local:ellie')
+
+    expect(getUserProfile(userKey).updatedAt).toBeNull()
+    const savedProfile = upsertUserProfile(userKey, {
+      displayName: 'Ben Duggan',
+      avoidAllergens: ['peanuts', 'dairy', 'chicken'],
+      dietaryNotes: 'No cilantro',
+    })
+    expect(savedProfile.avoidAllergens).toEqual(['peanuts', 'dairy', 'chicken'])
+    expect(savedProfile.dietaryNotes).toBe('No cilantro')
+    expect(getUserProfile(userKey).avoidAllergens).toEqual(['peanuts', 'dairy', 'chicken'])
   })
 })

@@ -33,6 +33,8 @@ export const recipes = sqliteTable(
     altitudeNotes: text('altitude_notes'),
     heroPhotoId: text('hero_photo_id'),
     sourceUrl: text('source_url'),
+    allergens: text('allergens').notNull().default('[]'),
+    allergensReviewed: integer('allergens_reviewed').notNull().default(0),
     createdBy: text('created_by').notNull(),
     updatedBy: text('updated_by').notNull(),
     createdAt: text('created_at')
@@ -188,3 +190,13 @@ export const appFeedback = sqliteTable(
     index('idx_app_feedback_created_at').on(t.createdAt),
   ],
 )
+
+export const userProfiles = sqliteTable('user_profiles', {
+  userKey: text('user_key').primaryKey(),
+  displayName: text('display_name'),
+  avoidAllergens: text('avoid_allergens').notNull().default('[]'),
+  dietaryNotes: text('dietary_notes'),
+  updatedAt: text('updated_at')
+    .notNull()
+    .default(sql`CURRENT_TIMESTAMP`),
+})

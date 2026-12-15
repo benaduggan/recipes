@@ -1,15 +1,23 @@
-import React from 'react'
+import React, { useMemo } from 'react'
 import { Link, createFileRoute, useNavigate, useRouter } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
-import { RecipeEditor } from '@/components/RecipeEditor'
+import { z } from 'zod'
+import { RecipeEditor, type RecipeEditorInitialData } from '@/components/RecipeEditor'
+import { getChefEditDraftKey } from '@/lib/chat-storage'
 import { getRecipeFn, listTagsFn, updateRecipeFn } from '@/server/fns'
 import type { RecipeInput } from '@/lib/types'
+
+const EditSearchSchema = z.object({
+  draft: z.string().optional().catch(undefined),
+})
 
 export const Route = createFileRoute('/_app/recipes/$recipeId_/edit')({
   staleTime: 0,
   gcTime: 0,
   preloadStaleTime: 0,
   preloadGcTime: 0,
+  validateSearch: (search) => EditSearchSchema.parse(search),
+  loaderDeps: ({ search }) => ({ draft: search.draft }),
   loader: async ({ params }) => {
     const [{ recipe, settings }, tags] = await Promise.all([
       getRecipeFn({ data: { id: params.recipeId } }),
@@ -22,8 +30,22 @@ export const Route = createFileRoute('/_app/recipes/$recipeId_/edit')({
 
 function EditRecipePage() {
   const { recipe, settings, tags } = Route.useLoaderData()
+  const search = Route.useSearch()
   const navigate = useNavigate()
   const router = useRouter()
+
+  const chefDraftInitialData = useMemo<RecipeEditorInitialData | undefined>(() => {
+    if (!recipe || search.draft !== 'chef-edit' || typeof window === 'undefined') {
+      return undefined
+    }
+    try {
+      const raw = window.sessionStorage.getItem(getChefEditDraftKey(recipe.id))
+      if (!raw) return undefined
+      return JSON.parse(raw) as RecipeEditorInitialData
+    } catch {
+      return undefined
+    }
+  }, [recipe, search.draft])
 
   if (!recipe) {
     return (
@@ -44,6 +66,13 @@ function EditRecipePage() {
 
   const handleUpdate = async (input: RecipeInput) => {
     await updateRecipeFn({ data: { id: recipe.id, input } })
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.removeItem(getChefEditDraftKey(recipe.id))
+      } catch {
+        // ignore
+      }
+    }
     router.clearCache()
     await navigate({ to: '/recipes/$recipeId', params: backParams, search: backSearch })
   }
@@ -69,9 +98,11 @@ function EditRecipePage() {
       </div>
 
       <RecipeEditor
-        key={`${recipe.id}:${recipe.updatedAt}`}
+        key={`${recipe.id}:${recipe.updatedAt}:${search.draft ?? 'base'}`}
         mode="edit"
         existingRecipe={recipe}
+        initialData={chefDraftInitialData}
+        initialDirty={Boolean(chefDraftInitialData)}
         existingTags={tags}
         altitudeFt={settings.defaultAltitudeFt}
         onSubmit={handleUpdate}

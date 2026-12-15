@@ -13,10 +13,12 @@ import {
   recipeRevisions,
   appSettings,
   appFeedback,
+  userProfiles,
 } from './db/schema'
 import { searchRecipeIdsFts, syncRecipeFts } from './db/fts'
 import { deleteUploadFiles } from './media'
 import { getAiModel, getDefaultAltitudeFt, getOpenRouterApiKey } from './env'
+import { normalizeAllergens, type AllergenKey } from '@/lib/allergens'
 import { slugify } from '@/lib/utils'
 import { SAMPLE_RECIPES } from './db/seed'
 import type {
@@ -37,6 +39,7 @@ import type {
   RemixTabSummary,
   Step,
   Tag,
+  UserProfile,
 } from '@/lib/types'
 
 function normalizeRecipeType(raw: string | null | undefined): RecipeType {
@@ -55,6 +58,71 @@ function normalizeTagName(raw: string): string {
 
 function nowIso(): string {
   return new Date().toISOString()
+}
+
+function parseAllergensColumn(raw: string | null | undefined): AllergenKey[] {
+  return normalizeAllergens(raw)
+}
+
+export function getUserProfile(userKey: string): UserProfile {
+  const db = getDb()
+  const row = db
+    .select()
+    .from(userProfiles)
+    .where(eq(userProfiles.userKey, userKey))
+    .get()
+  if (!row) {
+    return {
+      userKey,
+      displayName: null,
+      avoidAllergens: [],
+      dietaryNotes: null,
+      updatedAt: null,
+    }
+  }
+  return {
+    userKey: row.userKey,
+    displayName: row.displayName,
+    avoidAllergens: parseAllergensColumn(row.avoidAllergens),
+    dietaryNotes: row.dietaryNotes,
+    updatedAt: row.updatedAt,
+  }
+}
+
+export function upsertUserProfile(
+  userKey: string,
+  input: {
+    displayName?: string | null
+    avoidAllergens: AllergenKey[]
+    dietaryNotes?: string | null
+  },
+): UserProfile {
+  const db = getDb()
+  const ts = nowIso()
+  const cleanAllergens = normalizeAllergens(input.avoidAllergens)
+  const cleanNotes = input.dietaryNotes?.trim().slice(0, 500) || null
+  const cleanDisplayName = input.displayName?.trim().slice(0, 80) || null
+
+  db.insert(userProfiles)
+    .values({
+      userKey,
+      displayName: cleanDisplayName,
+      avoidAllergens: JSON.stringify(cleanAllergens),
+      dietaryNotes: cleanNotes,
+      updatedAt: ts,
+    })
+    .onConflictDoUpdate({
+      target: userProfiles.userKey,
+      set: {
+        ...(input.displayName !== undefined ? { displayName: cleanDisplayName } : {}),
+        avoidAllergens: JSON.stringify(cleanAllergens),
+        dietaryNotes: cleanNotes,
+        updatedAt: ts,
+      },
+    })
+    .run()
+
+  return getUserProfile(userKey)
 }
 
 function mapIngredientRow(row: typeof ingredients.$inferSelect): Ingredient {
@@ -220,6 +288,7 @@ export function listRecipes(options?: {
   q?: string
   tags?: string[]
   recipeType?: RecipeType
+  excludeAllergens?: string[]
   sort?: RecipeSort
 }): RecipeSummary[] {
   ensureSampleRecipesSeeded()
@@ -245,6 +314,13 @@ export function listRecipes(options?: {
   if (options?.recipeType) {
     recipeRows = recipeRows.filter(
       (r) => normalizeRecipeType(r.recipeType) === options.recipeType,
+    )
+  }
+
+  const excludedAllergens = new Set(normalizeAllergens(options?.excludeAllergens ?? []))
+  if (excludedAllergens.size > 0) {
+    recipeRows = recipeRows.filter(
+      (r) => !parseAllergensColumn(r.allergens).some((a) => excludedAllergens.has(a)),
     )
   }
 
@@ -282,8 +358,10 @@ export function listRecipes(options?: {
     if (recipeRows.length === 0) return []
   }
 
-  // Remixes stay hidden from the main list; search/tag hits on a remix roll up to its root parent card.
-  const hasSearchOrTagFilter = Boolean(query || filterTags.length > 0)
+  // Remixes stay hidden from the main list; search/tag/allergen hits on a remix roll up to its root parent card.
+  const hasSearchOrTagFilter = Boolean(
+    query || filterTags.length > 0 || excludedAllergens.size > 0,
+  )
   const rootById = new Map<string, typeof recipes.$inferSelect>()
   const directlyMatchedRootIds = new Set<string>()
   const matchedRemixByRoot = new Map<string, { id: string; remixLabel: string }>()
@@ -463,6 +541,8 @@ export function listRecipes(options?: {
       heroPhoto: hero,
       ingredients: ingredientsByRecipe.get(r.id) ?? [],
       tags: (tagsByRecipe.get(r.id) ?? []).sort((a, b) => a.name.localeCompare(b.name)),
+      allergens: parseAllergensColumn(r.allergens),
+      allergensReviewed: Boolean(r.allergensReviewed),
       commentCount: cStats?.count ?? 0,
       lastCommentAt: cStats?.lastAt ?? null,
       createdBy: r.createdBy,
@@ -525,6 +605,8 @@ export function listDeletedRecipes(): RecipeSummary[] {
     heroPhoto: null,
     ingredients: [],
     tags: [],
+    allergens: parseAllergensColumn(r.allergens),
+    allergensReviewed: Boolean(r.allergensReviewed),
     commentCount: 0,
     lastCommentAt: null,
     createdBy: r.createdBy,
@@ -811,6 +893,8 @@ function hydrateRecipe(
     altitudeNotes: row.altitudeNotes,
     heroPhotoId: row.heroPhotoId,
     sourceUrl: row.sourceUrl,
+    allergens: parseAllergensColumn(row.allergens),
+    allergensReviewed: Boolean(row.allergensReviewed),
     createdBy: row.createdBy,
     updatedBy: row.updatedBy,
     createdAt: row.createdAt,
@@ -867,6 +951,8 @@ function canonicalizeSnapshot(snapshot: RecipeSnapshot): RecipeSnapshot {
     tags: Array.from(new Set(snapshot.tags.map(normalizeTagName).filter(Boolean))).sort((a, b) =>
       a.localeCompare(b),
     ),
+    allergens: normalizeAllergens(snapshot.allergens ?? []),
+    allergensReviewed: Boolean(snapshot.allergensReviewed),
   }
 }
 
@@ -895,6 +981,8 @@ function buildSnapshot(recipe: Recipe): RecipeSnapshot {
     ingredients: recipe.ingredients.map(({ id: _id, recipeId: _rid, ...rest }) => rest),
     steps: recipe.steps.map(({ id: _id, recipeId: _rid, ...rest }) => rest),
     tags: recipe.tags.map((t) => t.name),
+    allergens: recipe.allergens,
+    allergensReviewed: recipe.allergensReviewed,
   })
 }
 
@@ -902,7 +990,9 @@ function buildSnapshotFromInput(
   input: RecipeInput,
   fallbackHeroPhotoId: string | null,
   fallbackParentRecipeId: string | null,
+  fallbackAllergensReviewed = false,
 ): RecipeSnapshot {
+  const normalizedAllergens = normalizeAllergens(input.allergens ?? [])
   return canonicalizeSnapshot({
     parentRecipeId:
       input.parentRecipeId !== undefined
@@ -946,6 +1036,11 @@ function buildSnapshotFromInput(
       body: step.body,
     })),
     tags: input.tags,
+    allergens: normalizedAllergens,
+    allergensReviewed:
+      input.allergensReviewed !== undefined
+        ? input.allergensReviewed
+        : fallbackAllergensReviewed || normalizedAllergens.length > 0,
   })
 }
 
@@ -987,6 +1082,12 @@ export function createRecipe(input: RecipeInput): Recipe {
     resolvedParentId = parentRow.parentRecipeId || parentRow.id
   }
 
+  const normalizedAllergens = normalizeAllergens(input.allergens ?? [])
+  const allergensReviewed =
+    input.allergensReviewed !== undefined
+      ? input.allergensReviewed
+      : normalizedAllergens.length > 0
+
   const tx = sqlite.transaction(() => {
     db.insert(recipes)
       .values({
@@ -1012,6 +1113,8 @@ export function createRecipe(input: RecipeInput): Recipe {
         altitudeNotes: input.altitudeNotes || null,
         heroPhotoId: input.heroPhotoId || null,
         sourceUrl: input.sourceUrl || null,
+        allergens: JSON.stringify(normalizedAllergens),
+        allergensReviewed: allergensReviewed ? 1 : 0,
         createdBy: input.authorName,
         updatedBy: input.authorName,
         createdAt: ts,
@@ -1073,11 +1176,25 @@ export function updateRecipe(id: string, input: RecipeInput): Recipe {
     : input.remixLabel?.trim() || null
   const resolvedRemixNote = input.remixNote?.trim() || null
 
+  const normalizedAllergens = normalizeAllergens(input.allergens ?? [])
+  const nextAllergensReviewed =
+    input.allergensReviewed !== undefined
+      ? input.allergensReviewed
+      : prior.allergensReviewed ||
+        JSON.stringify(prior.allergens) !== JSON.stringify(normalizedAllergens)
+
   const priorSnapshot = buildSnapshot(prior)
   const nextSnapshot = buildSnapshotFromInput(
-    { ...input, remixLabel: resolvedRemixLabel, remixNote: resolvedRemixNote },
+    {
+      ...input,
+      remixLabel: resolvedRemixLabel,
+      remixNote: resolvedRemixNote,
+      allergens: normalizedAllergens,
+      allergensReviewed: nextAllergensReviewed,
+    },
     prior.heroPhotoId,
     prior.parentRecipeId,
+    prior.allergensReviewed,
   )
 
   // Skip no-op saves so unchanged submits don't create duplicate revisions
@@ -1121,6 +1238,8 @@ export function updateRecipe(id: string, input: RecipeInput): Recipe {
         altitudeNotes: input.altitudeNotes || null,
         heroPhotoId: input.heroPhotoId !== undefined ? input.heroPhotoId || null : prior.heroPhotoId,
         sourceUrl: input.sourceUrl || null,
+        allergens: JSON.stringify(normalizedAllergens),
+        allergensReviewed: nextAllergensReviewed ? 1 : 0,
         updatedBy: input.authorName,
         updatedAt: ts,
       })
@@ -1229,6 +1348,8 @@ export function restoreRecipeRevision(
       sortOrder: idx,
     })),
     tags: snapshot.tags,
+    allergens: normalizeAllergens(snapshot.allergens ?? []),
+    allergensReviewed: Boolean(snapshot.allergensReviewed),
   })
 }
 

@@ -9,6 +9,7 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { listRevisionsFn, restoreRevisionFn } from '@/server/fns'
+import { getAllergenShortLabel, normalizeAllergens } from '@/lib/allergens'
 import type { Recipe, RecipeSnapshot } from '@/lib/types'
 import { formatShortDate } from '@/lib/utils'
 import { useAppContext } from '@/components/AppContext'
@@ -59,6 +60,13 @@ function summarizeDiff(current: Recipe, snapshot: RecipeSnapshot): string[] {
   const curTags = current.tags.map((t) => t.name).sort().join(',')
   if (oldTags !== curTags) {
     changes.push(`Tags: ${snapshot.tags.join(', ') || 'none'}`)
+  }
+  const oldAllergens = normalizeAllergens(snapshot.allergens ?? [])
+  const curAllergens = normalizeAllergens(current.allergens)
+  if (oldAllergens.join(',') !== curAllergens.join(',')) {
+    changes.push(
+      `Allergens were ${oldAllergens.length > 0 ? oldAllergens.map(getAllergenShortLabel).join(', ') : 'none'}`,
+    )
   }
   if (changes.length === 0) changes.push('Minor metadata or formatting difference')
   return changes

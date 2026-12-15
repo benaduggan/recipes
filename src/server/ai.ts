@@ -15,10 +15,18 @@ import {
 } from './recipes'
 import {
   AiExtractedRecipeSchema,
+  AiRecipeEditProposalSchema,
   AiRemixProposalSchema,
+  AllergenKeySchema,
   type AiExtractedRecipe,
+  type AllergenKey,
   type LivePageContext,
 } from '@/lib/types'
+import {
+  getAllergenShortLabel,
+  lookupAllergenSwaps,
+  normalizeAllergens,
+} from '@/lib/allergens'
 import { convertKitchenMeasurement } from '@/lib/converter'
 import { formatIngredientForDisplay } from '@/lib/density'
 import { formatMultiplier } from '@/lib/scaling'
@@ -61,6 +69,7 @@ Rules:
 - Populate weightGrams (1x base weight in grams) for volume-based and weight-based ingredients using standard densities (e.g. 1 cup AP flour = 120g, 1 cup sugar = 200g, 1 cup butter = 227g, 1 fl oz bourbon ≈ 28g, 1 fl oz juice ≈ 31g). Leave weightGrams null for pure count items like eggs, garnishes, or canned goods where weight isn't helpful.
 - Keep instruction steps crisp, scannable, and faithful to the source. Put optional variations, swaps, or serving tips in notes.
 - Suggest 3-6 concise lowercase hyphenated tags, strongly preferring matching tags from this existing library list when relevant: ${input.existingTags.length > 0 ? input.existingTags.join(', ') : '(none yet)'}.
+- Populate \`allergens\` using ONLY these canonical keys when applicable: peanuts, tree-nuts, dairy, eggs, wheat, gluten, soy, fish, shellfish, sesame, chicken. Include hidden sources (e.g. butter/cream/cheese -> dairy; soy sauce -> wheat, gluten, soy; Worcestershire -> fish; oyster sauce -> shellfish; tahini -> sesame; chicken broth/stock/bouillon -> chicken; Jiffy cornbread mix -> wheat, gluten).
 - If a food recipe involves baking, leavening, custards, or high-altitude sensitivity, set altitudeEnabled=true and provide thoughtful adjustments for ${input.altitudeFt.toLocaleString()} ft elevation (altitudeTempF, altitudeCookTimeNote, altitudeNotes, and per-ingredient altitudeNote where relevant). Otherwise set altitudeEnabled=false.`
 
   const userParts: Array<
@@ -223,6 +232,10 @@ export interface KitchenAssistantGlobalContext {
   altitudeDefaultOn: boolean
   library: AiLibrarySnapshot
   currentPath?: string | null
+  dietaryRestrictions?: {
+    avoidAllergens: AllergenKey[]
+    dietaryNotes: string | null
+  }
 }
 
 function describePageContextForLog(
@@ -243,8 +256,27 @@ export function buildKitchenAssistantSystemPrompt(
   context: LivePageContext | null,
   globalContext: KitchenAssistantGlobalContext,
 ): string {
-  const { authorName, currentDate, defaultAltitudeFt, altitudeDefaultOn, library, currentPath } =
-    globalContext
+  const {
+    authorName,
+    currentDate,
+    defaultAltitudeFt,
+    altitudeDefaultOn,
+    library,
+    currentPath,
+    dietaryRestrictions,
+  } = globalContext
+
+  const avoidList = normalizeAllergens(dietaryRestrictions?.avoidAllergens ?? [])
+  const dietaryNotes = dietaryRestrictions?.dietaryNotes?.trim() || null
+  const dietaryLine =
+    avoidList.length > 0 || dietaryNotes
+      ? [
+          avoidList.length > 0 ? `Avoid: ${avoidList.map(getAllergenShortLabel).join(', ')}` : null,
+          dietaryNotes ? `Notes: "${dietaryNotes}"` : null,
+        ]
+          .filter(Boolean)
+          .join(' | ')
+      : '(none set)'
 
   const baseTone = `You are "Sue", the friendly, practical AI sous-chef built into a private Friends & Family Recipe Book called "Recipes".
 Keep answers concise, warm, actionable, and tailored to someone actively cooking in their kitchen on a phone or tablet.
@@ -253,6 +285,7 @@ When referencing a recipe from the family book, link it using Markdown like [Rec
 
 GLOBAL KITCHEN CONTEXT:
 - Talking to: ${authorName}
+- User dietary profile: ${dietaryLine}
 - Today's date: ${currentDate}
 - Home elevation: ${defaultAltitudeFt.toLocaleString()} ft (High-Altitude mode defaults ${altitudeDefaultOn ? 'ON' : 'OFF'} on recipe cards)
 - Family book overview: ${library.totalRecipes} recipes (${library.foodCount} food, ${library.drinkCount} drinks, ${library.remixCount} saved remixes)
@@ -272,10 +305,16 @@ ABOUT THIS APP (capabilities & known gaps):
 - If someone asks how to do something the app already supports, briefly point them to that control. If they want a feature the app doesn't have, hit a bug, or want to request a recipe to be added to the family book, log it with \`submit_feedback\`.
 
 TOOLS AVAILABLE:
-- \`search_recipes\`: Search the family recipe book by keywords (title, ingredients, steps, notes), food/drink type, or tags. Always call this before claiming we do or don't have a recipe, or when suggesting pairings from our book.
-- \`get_recipe\`: Fetch a recipe's complete ingredients, steps, notes, sibling remixes, and recent family comments by ID.
+- \`search_recipes\`: Search the family recipe book by keywords (title, ingredients, steps, notes), food/drink type, tags, or \`excludeAllergens\`. Always call this before claiming we do or don't have a recipe, or when suggesting pairings from our book.
+- \`get_recipe\`: Fetch a recipe's complete ingredients, steps, notes, tagged allergens, sibling remixes, and recent family comments by ID.
+- \`check_allergens_and_swaps\`: Audit ingredients for hidden allergens and look up culinary swap guidance (baking chemistry, ratios, and hidden-source watchouts). Use this whenever someone asks about allergens, dietary restrictions, or ingredient substitutions.
 - \`convert_measurement\`: Exact volume, weight, volume↔weight (using the app's pantry density table), and °F/°C oven temperature conversions. Prefer this tool over mental math whenever someone asks for a unit conversion.
-- \`submit_feedback\`: Logs an app feature request, bug report, UX suggestion, or recipe request to the database so it appears in Settings for review. ONLY call when the user is giving feedback about the app or requesting a recipe/feature to be added—never for normal recipe Q&A or recipe remixes.`
+- \`submit_feedback\`: Logs an app feature request, bug report, UX suggestion, or recipe request to the database so it appears in Settings for review. ONLY call when the user is giving feedback about the app or requesting a recipe/feature to be added—never for normal recipe Q&A or recipe remixes.
+
+ALLERGEN & INGREDIENT SWAP SKILL:
+- Proactively respect the user's dietary profile when recommending recipes (pass \`excludeAllergens\` to \`search_recipes\` when appropriate) and gently flag any conflicting or hidden allergens in a recipe they are viewing.
+- Call \`check_allergens_and_swaps\` when reviewing a dish for allergens or suggesting substitutions so recommendations match culinary function (e.g. egg as binder vs leavener vs foam; butter in creaming vs sautéing; 1:1 GF flour + xanthan vs starch thickener; broth/stock swaps).
+- Be transparent about texture or flavor trade-offs, call out common hidden sources (broths, Worcestershire, soy sauce, oyster sauce, boxed mixes, butter-basted pans), and include a brief practical reminder to verify packaged labels and cross-contact for severe allergies or celiac.`
 
   if (context?.kind === 'recipe') {
     const isDrink = context.recipeType === 'drink'
@@ -359,6 +398,11 @@ TOOLS AVAILABLE:
       ...(!isDrink && context.altitudeNotes
         ? [`- High-Altitude Notes: ${context.altitudeNotes}`]
         : []),
+      `- Tagged Allergens: ${
+        context.allergens.length > 0
+          ? context.allergens.map(getAllergenShortLabel).join(', ')
+          : '(none tagged)'
+      }${context.allergensReviewed ? '' : ' [not yet reviewed]'}`,
     ].join('\n')
 
     return `${baseTone}
@@ -379,10 +423,10 @@ ${context.notes ? `\nNOTES & VARIATIONS:\n${context.notes}` : ''}
 RECENT FAMILY COMMENTS & TWEAKS:
 ${commentsText}
 
-REMIX TOOL GUIDANCE:
-- You have a \`propose_remix\` tool that prepares a structured remix draft card for the user to review and approve before saving.
-- ONLY call \`propose_remix\` when the user explicitly asks to create, save, or draft a remix (or confirms they want to turn the discussed tweaks into a saved remix). Never call it unprompted during normal Q&A.
-- When calling \`propose_remix\`, always include the COMPLETE 1x base ingredient list and COMPLETE instruction steps (not partial diffs), a short catchy \`remixLabel\`, and a clear \`remixNote\` explaining why the remix works.`
+EDIT VS REMIX TOOL GUIDANCE:
+- \`propose_edit\`: Prepares a diffed, approval-gated patch to update the *currently viewed* recipe or remix tab in place (saved automatically with revision history). ONLY call \`propose_edit\` when the user explicitly asks to update, fix, or modify this recipe (e.g., updating allergen tags, fixing a typo, adding a missing ingredient, tweaking notes). Include ONLY the fields you are changing plus a crisp \`changeSummary\`—untouched fields stay preserved.
+- \`propose_remix\`: Prepares a structured remix draft card to save as a *new* variant tab preserving the original (e.g., a Dairy-Free or Gluten-Free adaptation). ONLY call \`propose_remix\` when the user explicitly asks to create, save, or draft a remix (or confirms they want to turn discussed tweaks into a new remix). Always include the COMPLETE 1x base ingredient list, COMPLETE steps, updated \`allergens\`, a short catchy \`remixLabel\`, and a clear \`remixNote\`.
+- Never call \`propose_edit\` or \`propose_remix\` unprompted during normal Q&A.`
   }
 
   return `${baseTone}
@@ -398,7 +442,7 @@ export function createKitchenAssistantTools(input: {
   const baseTools = {
     search_recipes: tool({
       description:
-        'Search the family recipe book by keyword (matches titles, ingredients, steps, notes, and tags), optional food/drink filter, and/or tags.',
+        'Search the family recipe book by keyword (matches titles, ingredients, steps, notes, and tags), optional food/drink filter, tags, and/or excluded allergens.',
       inputSchema: z.object({
         query: z
           .string()
@@ -413,13 +457,19 @@ export function createKitchenAssistantTools(input: {
           .array(z.string().trim().min(1))
           .optional()
           .describe('Lowercase hyphenated tags; all provided tags must match'),
+        excludeAllergens: z
+          .array(AllergenKeySchema)
+          .optional()
+          .describe('Allergen keys to exclude (recipes containing any of these are omitted unless a safe remix matches)'),
         limit: z.number().int().min(1).max(20).optional().default(10),
       }),
-      execute: async ({ query, recipeType, tags, limit }) => {
+      execute: async ({ query, recipeType, tags, excludeAllergens, limit }) => {
         const matches = listRecipes({
           q: query || undefined,
           recipeType,
           tags: tags && tags.length > 0 ? tags : undefined,
+          excludeAllergens:
+            excludeAllergens && excludeAllergens.length > 0 ? excludeAllergens : undefined,
         })
         return {
           totalMatches: matches.length,
@@ -430,6 +480,8 @@ export function createKitchenAssistantTools(input: {
             recipeType: r.recipeType,
             description: r.description,
             tags: r.tags.map((t) => t.name),
+            allergens: r.allergens,
+            allergensReviewed: r.allergensReviewed,
             servings: `${r.servings} ${r.servingsUnit}`,
             prepTimeMin: r.prepTimeMin,
             cookTimeMin: r.cookTimeMin,
@@ -443,7 +495,7 @@ export function createKitchenAssistantTools(input: {
 
     get_recipe: tool({
       description:
-        'Fetch full details for a specific recipe by ID (ingredients, instructions, notes, sibling remix tabs, and recent family comments).',
+        'Fetch full details for a specific recipe by ID (ingredients, instructions, notes, allergens, sibling remix tabs, and recent family comments).',
       inputSchema: z.object({
         recipeId: z.string().trim().min(1).describe('The recipe ID from search_recipes or context'),
         remixId: z
@@ -484,6 +536,8 @@ export function createKitchenAssistantTools(input: {
           altitudeCookTimeNote: r.altitudeCookTimeNote,
           altitudeNotes: r.altitudeNotes,
           tags: r.tags.map((t) => t.name),
+          allergens: r.allergens,
+          allergensReviewed: r.allergensReviewed,
           ingredients: r.ingredients.map((ing) => {
             const fmt = formatIngredientForDisplay(ing, 1, 'volume', {
               recipeType: r.recipeType,
@@ -503,6 +557,74 @@ export function createKitchenAssistantTools(input: {
             body: c.recipeLabel ? `[${c.recipeLabel}] ${c.body}` : c.body,
             createdAt: c.createdAt,
           })),
+        }
+      },
+    }),
+
+    check_allergens_and_swaps: tool({
+      description:
+        'Audit ingredients for hidden allergens and return culinary swap guidance (baking chemistry, ratios, and hidden-source watchouts) for specific allergens.',
+      inputSchema: z.object({
+        allergens: z
+          .array(AllergenKeySchema)
+          .optional()
+          .describe('Allergen keys to get swap guidance for (defaults to user profile or detected allergens)'),
+        recipeId: z
+          .string()
+          .trim()
+          .optional()
+          .describe('Optional recipe ID to inspect ingredients from'),
+        ingredients: z
+          .array(z.string().trim().min(1))
+          .optional()
+          .describe('Optional explicit list of ingredient names to check for allergens'),
+        context: z
+          .enum(['baking', 'savory', 'drink', 'general'])
+          .optional()
+          .describe('Culinary context for tailoring swap advice'),
+      }),
+      execute: async ({ allergens, recipeId, ingredients: rawIngredients, context }) => {
+        let resolvedIngredients: Array<{ name: string; note?: string | null }> = []
+        let taggedAllergens: AllergenKey[] = []
+
+        if (recipeId) {
+          const bundle = getRecipeFamilyBundle(recipeId)
+          if (bundle) {
+            resolvedIngredients = bundle.activeRecipe.ingredients.map((i) => ({
+              name: i.name,
+              note: i.note,
+            }))
+            taggedAllergens = bundle.activeRecipe.allergens
+          }
+        } else if (rawIngredients && rawIngredients.length > 0) {
+          resolvedIngredients = rawIngredients.map((name) => ({ name }))
+        } else if (input.pageContext?.kind === 'recipe') {
+          resolvedIngredients = input.pageContext.ingredients.map((i) => ({
+            name: i.name,
+            note: i.note,
+          }))
+          taggedAllergens = input.pageContext.allergens
+        }
+
+        const profileAvoid = input.globalContext.dietaryRestrictions?.avoidAllergens ?? []
+        const targetAllergens =
+          allergens && allergens.length > 0
+            ? allergens
+            : profileAvoid.length > 0
+              ? profileAvoid
+              : taggedAllergens
+
+        return {
+          taggedAllergens,
+          ...lookupAllergenSwaps({
+            allergens: targetAllergens,
+            ingredients: resolvedIngredients,
+            context:
+              context ??
+              (input.pageContext?.kind === 'recipe' && input.pageContext.recipeType === 'drink'
+                ? 'drink'
+                : 'general'),
+          }),
         }
       },
     }),
@@ -587,6 +709,21 @@ export function createKitchenAssistantTools(input: {
   if (input.pageContext?.kind === 'recipe') {
     return {
       ...baseTools,
+      propose_edit: tool({
+        description:
+          'Propose an in-place edit to the currently viewed recipe or remix tab for the user to review as a diff and approve before saving. ONLY call when the user explicitly asks to update, fix, or edit this recipe (such as fixing a step, updating allergen tags, or adding a note). Include ONLY changed fields plus changeSummary.',
+        inputSchema: AiRecipeEditProposalSchema,
+        execute: async (proposal) => {
+          const changedFields = Object.entries(proposal)
+            .filter(([key, val]) => key !== 'changeSummary' && val !== undefined)
+            .map(([key]) => key)
+          return {
+            status: 'draft_ready' as const,
+            changeSummary: proposal.changeSummary,
+            changedFields,
+          }
+        },
+      }),
       propose_remix: tool({
         description:
           'Propose a new recipe remix tab based on the conversation for the user to review and approve before saving. ONLY call when the user explicitly asks to create/save a remix or approves turning discussed tweaks into a remix. Must contain the full 1x ingredient list and all steps.',

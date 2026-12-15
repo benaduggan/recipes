@@ -13,6 +13,10 @@ export interface SavedRemixActionState {
   savedRemixId?: string
 }
 
+export interface SavedEditActionState {
+  status: 'applied' | 'dismissed'
+}
+
 export interface SueChatThread {
   id: string
   title: string
@@ -25,6 +29,7 @@ export interface SueChatThread {
   updatedAt: string
   messages: UIMessage[]
   remixStates: Record<string, SavedRemixActionState>
+  editStates?: Record<string, SavedEditActionState>
 }
 
 const MAX_MESSAGES = 40
@@ -34,6 +39,10 @@ const HISTORY_STORAGE_KEY = 'sue:v3:history'
 
 export function getChefRemixDraftKey(rootRecipeId: string): string {
   return `chef:remix-draft:${rootRecipeId}`
+}
+
+export function getChefEditDraftKey(recipeId: string): string {
+  return `chef:edit-draft:${recipeId}`
 }
 
 export function buildLiveRecipeContext(input: {
@@ -92,6 +101,8 @@ export function buildLiveRecipeContext(input: {
     altitudeCookTimeNote: activeRecipe.altitudeCookTimeNote,
     altitudeNotes: activeRecipe.altitudeNotes,
     sourceUrl: activeRecipe.sourceUrl,
+    allergens: activeRecipe.allergens,
+    allergensReviewed: activeRecipe.allergensReviewed,
     ingredients: activeRecipe.ingredients.map((ing) => {
       const fmt = formatIngredientForDisplay(ing, multiplier, measureMode, {
         recipeType: activeRecipe.recipeType,
@@ -304,6 +315,8 @@ export function loadAllChatThreads(): SueChatThread[] {
         messages,
         remixStates:
           rec.remixStates && typeof rec.remixStates === 'object' ? rec.remixStates : {},
+        editStates:
+          rec.editStates && typeof rec.editStates === 'object' ? rec.editStates : {},
       })
     }
     return sortThreadsDesc(valid)
@@ -325,6 +338,7 @@ export function upsertChatThread(input: {
   scopeLabel: string
   messages: UIMessage[]
   remixStates: Record<string, SavedRemixActionState>
+  editStates?: Record<string, SavedEditActionState>
 }): SueChatThread[] {
   const storage = getStorage()
   const current = loadAllChatThreads()
@@ -337,11 +351,13 @@ export function upsertChatThread(input: {
   const now = new Date().toISOString()
   const existingIdx = current.findIndex((t) => t.id === input.id)
   const existing = existingIdx >= 0 ? current[existingIdx] : null
+  const nextEditStates = input.editStates ?? existing?.editStates ?? {}
 
   const changed =
     !existing ||
     JSON.stringify(existing.messages) !== JSON.stringify(cleanMessages) ||
-    JSON.stringify(existing.remixStates) !== JSON.stringify(input.remixStates)
+    JSON.stringify(existing.remixStates) !== JSON.stringify(input.remixStates) ||
+    JSON.stringify(existing.editStates ?? {}) !== JSON.stringify(nextEditStates)
 
   const nextThread: SueChatThread = {
     id: input.id,
@@ -359,6 +375,7 @@ export function upsertChatThread(input: {
     updatedAt: changed ? now : existing.updatedAt,
     messages: cleanMessages,
     remixStates: input.remixStates,
+    editStates: nextEditStates,
   }
 
   if (existing && !changed && existing.scopeLabel === nextThread.scopeLabel && existing.title === nextThread.title) {

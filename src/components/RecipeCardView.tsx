@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
+  AlertTriangle,
   BookOpen,
   Check,
+  ChefHat,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -20,7 +22,11 @@ import {
   UtensilsCrossed,
   ExternalLink,
 } from 'lucide-react'
-import type { MeasureMode, Photo, Recipe } from '@/lib/types'
+import {
+  getAllergenShortLabel,
+  suggestAllergensFromIngredients,
+} from '@/lib/allergens'
+import type { AllergenKey, MeasureMode, Photo, Recipe } from '@/lib/types'
 import type { RemixDiffSummary } from '@/lib/remix-diff'
 import { formatIngredientForDisplay } from '@/lib/density'
 import {
@@ -58,6 +64,8 @@ interface RecipeCardViewProps {
   defaultHighAltitudeOn?: boolean
   isPublicShare?: boolean
   shareToken?: string
+  viewerAvoidAllergens?: AllergenKey[]
+  onAskSueAboutAllergens?: (conflicting: AllergenKey[]) => void
   onCookingStateChange?: (state: CookingState) => void
   onPromoteToHero?: (photoId: string) => void
   headerActions?: React.ReactNode
@@ -76,6 +84,8 @@ export function RecipeCardView({
   defaultHighAltitudeOn = false,
   isPublicShare = false,
   shareToken,
+  viewerAvoidAllergens = [],
+  onAskSueAboutAllergens,
   onCookingStateChange,
   onPromoteToHero,
   headerActions,
@@ -281,6 +291,38 @@ export function RecipeCardView({
     [recipe.notes],
   )
 
+  const allergenConflicts = useMemo(() => {
+    if (isPublicShare || viewerAvoidAllergens.length === 0) {
+      return {
+        confirmed: [] as AllergenKey[],
+        suspected: [] as Array<{ allergen: AllergenKey; matchedIngredients: string[] }>,
+      }
+    }
+    const avoidSet = new Set(viewerAvoidAllergens)
+    const confirmed = recipe.allergens.filter((a) => avoidSet.has(a))
+    const suspected =
+      !recipe.allergensReviewed && confirmed.length === 0
+        ? suggestAllergensFromIngredients(recipe.ingredients).filter((d) =>
+            avoidSet.has(d.allergen),
+          )
+        : []
+    return { confirmed, suspected }
+  }, [
+    isPublicShare,
+    viewerAvoidAllergens,
+    recipe.allergens,
+    recipe.allergensReviewed,
+    recipe.ingredients,
+  ])
+
+  const allConflictingAllergens = useMemo(
+    () =>
+      allergenConflicts.confirmed.length > 0
+        ? allergenConflicts.confirmed
+        : allergenConflicts.suspected.map((s) => s.allergen),
+    [allergenConflicts],
+  )
+
   return (
     <article className="recipe-paper overflow-hidden rounded-3xl">
       {/* Hero Banner */}
@@ -354,6 +396,73 @@ export function RecipeCardView({
               <p className="mt-2.5 max-w-2xl break-words text-base leading-relaxed text-espresso-soft">
                 {recipe.description}
               </p>
+            )}
+
+            {recipe.allergens.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
+                  Contains:
+                </span>
+                {recipe.allergens.map((key) => {
+                  const matchesProfile = !isPublicShare && viewerAvoidAllergens.includes(key)
+                  return (
+                    <span
+                      key={key}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
+                        matchesProfile
+                          ? 'border-rust/45 bg-rust-soft text-rust'
+                          : 'border-border-warm bg-cream/75 text-espresso-soft',
+                      )}
+                    >
+                      {matchesProfile && <AlertTriangle className="h-3 w-3" />}
+                      {getAllergenShortLabel(key)}
+                    </span>
+                  )
+                })}
+              </div>
+            )}
+
+            {allConflictingAllergens.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-rust/30 bg-rust-soft/65 px-4 py-3 text-xs text-espresso">
+                <div className="flex min-w-0 items-start gap-2">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rust" />
+                  <div className="min-w-0">
+                    {allergenConflicts.confirmed.length > 0 ? (
+                      <span>
+                        Conflicts with your dietary profile:{' '}
+                        <strong className="font-semibold text-rust">
+                          {allergenConflicts.confirmed.map(getAllergenShortLabel).join(', ')}
+                        </strong>
+                        .
+                      </span>
+                    ) : (
+                      <span>
+                        Ingredients may contain{' '}
+                        <strong className="font-semibold text-rust">
+                          {allergenConflicts.suspected
+                            .map(
+                              (s) =>
+                                `${getAllergenShortLabel(s.allergen)} (${s.matchedIngredients.slice(0, 2).join(', ')})`,
+                            )
+                            .join(', ')}
+                        </strong>{' '}
+                        <span className="text-espresso-muted">(allergens not yet reviewed)</span>.
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {onAskSueAboutAllergens && (
+                  <button
+                    type="button"
+                    onClick={() => onAskSueAboutAllergens(allConflictingAllergens)}
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-espresso px-3 py-1.5 text-[11px] font-semibold text-paper transition hover:bg-rust"
+                  >
+                    <ChefHat className="h-3.5 w-3.5 text-butter" />
+                    Ask Sue for swaps
+                  </button>
+                )}
+              </div>
             )}
 
             {remixBanner && (

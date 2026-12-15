@@ -8,6 +8,7 @@ import {
   MessageSquarePlus,
   Scale,
   Search,
+  ShieldAlert,
   Wrench,
 } from 'lucide-react'
 import {
@@ -45,6 +46,11 @@ const TOOL_META: Record<
     runningLabel: 'Converting measurement…',
     icon: Scale,
   },
+  check_allergens_and_swaps: {
+    label: 'Checked allergens & swaps',
+    runningLabel: 'Checking allergens & swaps…',
+    icon: ShieldAlert,
+  },
   submit_feedback: {
     label: 'Logged feedback',
     runningLabel: 'Logging feedback…',
@@ -60,7 +66,11 @@ function getToolSummaryLine(toolName: string, input: unknown, output: unknown): 
     const query = typeof inp.query === 'string' && inp.query ? `"${inp.query}"` : null
     const type = typeof inp.recipeType === 'string' ? inp.recipeType : null
     const tags = Array.isArray(inp.tags) && inp.tags.length > 0 ? inp.tags.join(', ') : null
-    const filter = [query, type, tags ? `#${tags}` : null].filter(Boolean).join(' · ')
+    const excluded =
+      Array.isArray(inp.excludeAllergens) && inp.excludeAllergens.length > 0
+        ? `no ${inp.excludeAllergens.join(', ')}`
+        : null
+    const filter = [query, type, tags ? `#${tags}` : null, excluded].filter(Boolean).join(' · ')
     if (typeof out.totalMatches === 'number') {
       return `${out.totalMatches} match${out.totalMatches === 1 ? '' : 'es'}${filter ? ` for ${filter}` : ''}`
     }
@@ -93,6 +103,19 @@ function getToolSummaryLine(toolName: string, input: unknown, output: unknown): 
   if (toolName === 'submit_feedback') {
     if (typeof out.summary === 'string') return out.summary
     if (typeof inp.summary === 'string') return inp.summary
+    return null
+  }
+
+  if (toolName === 'check_allergens_and_swaps') {
+    if (Array.isArray(out.guides) && out.guides.length > 0) {
+      return out.guides
+        .map((g) => (g && typeof g === 'object' ? (g as { label?: string }).label : null))
+        .filter(Boolean)
+        .join(', ')
+    }
+    if (Array.isArray(inp.allergens) && inp.allergens.length > 0) {
+      return inp.allergens.join(', ')
+    }
     return null
   }
 

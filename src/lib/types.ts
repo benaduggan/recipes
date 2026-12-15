@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import { AllergenKeySchema, type AllergenKey } from './allergens'
+
+export { AllergenKeySchema, type AllergenKey }
 
 export type RecipeType = 'food' | 'drink'
 
@@ -84,6 +87,8 @@ export interface Recipe {
   altitudeNotes: string | null
   heroPhotoId: string | null
   sourceUrl: string | null
+  allergens: AllergenKey[]
+  allergensReviewed: boolean
   createdBy: string
   updatedBy: string
   createdAt: string
@@ -115,6 +120,8 @@ export interface RecipeSummary {
   heroPhoto: Photo | null
   ingredients: Ingredient[]
   tags: Tag[]
+  allergens: AllergenKey[]
+  allergensReviewed: boolean
   commentCount: number
   lastCommentAt: string | null
   createdBy: string
@@ -156,6 +163,16 @@ export interface RecipeSnapshot {
   ingredients: Omit<Ingredient, 'id' | 'recipeId'>[]
   steps: Omit<Step, 'id' | 'recipeId'>[]
   tags: string[]
+  allergens?: AllergenKey[]
+  allergensReviewed?: boolean
+}
+
+export interface UserProfile {
+  userKey: string
+  displayName: string | null
+  avoidAllergens: AllergenKey[]
+  dietaryNotes: string | null
+  updatedAt: string | null
 }
 
 export interface AppSettings {
@@ -219,6 +236,8 @@ export interface LiveRecipeContext {
   altitudeCookTimeNote: string | null
   altitudeNotes: string | null
   sourceUrl: string | null
+  allergens: AllergenKey[]
+  allergensReviewed: boolean
   ingredients: Array<{
     display: string
     name: string
@@ -294,6 +313,8 @@ export const RecipeInputSchema = z
     ingredients: z.array(IngredientInputSchema).default([]),
     steps: z.array(StepInputSchema).default([]),
     tags: z.array(z.string().trim().min(1).max(60)).default([]),
+    allergens: z.array(AllergenKeySchema).optional().default([]),
+    allergensReviewed: z.boolean().optional(),
   })
   .superRefine((val, ctx) => {
     if (val.parentRecipeId) {
@@ -359,9 +380,42 @@ export const AiRemixProposalSchema = z.object({
     }),
   ),
   tags: z.array(z.string()).describe('Relevant lowercase hyphenated tags'),
+  allergens: z
+    .array(AllergenKeySchema)
+    .default([])
+    .describe('Canonical allergen keys present in this remixed recipe'),
 })
 
 export type AiRemixProposal = z.infer<typeof AiRemixProposalSchema>
+
+export const AiRecipeEditProposalSchema = z.object({
+  changeSummary: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .describe('Short 1-sentence summary of what this edit updates on the recipe'),
+  title: z.string().trim().min(1).max(200).optional(),
+  description: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  servings: z.number().positive().max(1000).optional(),
+  servingsUnit: z.string().trim().min(1).max(60).optional(),
+  prepTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
+  cookTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
+  ovenTempF: z.number().int().min(50).max(1200).nullable().optional(),
+  panSize: z.string().trim().max(160).nullable().optional(),
+  scalingNotes: z.string().trim().max(1000).nullable().optional(),
+  altitudeEnabled: z.boolean().optional(),
+  altitudeTempF: z.number().int().min(50).max(1200).nullable().optional(),
+  altitudeCookTimeNote: z.string().trim().max(300).nullable().optional(),
+  altitudeNotes: z.string().trim().max(2000).nullable().optional(),
+  allergens: z.array(AllergenKeySchema).optional(),
+  tags: z.array(z.string()).optional(),
+  ingredients: AiRemixProposalSchema.shape.ingredients.optional(),
+  steps: AiRemixProposalSchema.shape.steps.optional(),
+})
+
+export type AiRecipeEditProposal = z.infer<typeof AiRecipeEditProposalSchema>
 
 export const AiExtractedRecipeSchema = z.object({
   recipeType: z
@@ -443,6 +497,10 @@ export const AiExtractedRecipeSchema = z.object({
   tags: z
     .array(z.string())
     .describe('3-6 lowercase hyphenated tags, preferring existing tags when provided'),
+  allergens: z
+    .array(AllergenKeySchema)
+    .default([])
+    .describe('Canonical allergen keys present in the recipe ingredients'),
   altitudeEnabled: z
     .boolean()
     .describe('True if baking/leavened/altitude-sensitive dish with suggested adjustments'),

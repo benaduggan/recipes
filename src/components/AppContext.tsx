@@ -1,7 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { getSavedAuthorName, setSavedAuthorName } from '@/lib/identity'
-import type { LivePageContext } from '@/lib/types'
-import { getHeaderIdentityFn } from '@/server/fns'
+import {
+  getSavedAuthorName,
+  getSavedDietaryProfile,
+  setSavedAuthorName,
+  setSavedDietaryProfile,
+} from '@/lib/identity'
+import type { AllergenKey, LivePageContext, UserProfile } from '@/lib/types'
+import { getHeaderIdentityFn, getUserProfileFn, updateUserProfileFn } from '@/server/fns'
 
 interface AuthorPromptState {
   open: boolean
@@ -29,6 +34,14 @@ interface AppContextValue {
   setChatOpen: (open: boolean) => void
   converterOpen: boolean
   setConverterOpen: (open: boolean) => void
+  userProfile: UserProfile
+  updateUserProfile: (input: {
+    avoidAllergens: AllergenKey[]
+    dietaryNotes: string | null
+  }) => Promise<UserProfile>
+  pendingSuePrompt: string | null
+  openSueWithPrompt: (prompt: string) => void
+  consumePendingSuePrompt: () => string | null
   authorPrompt: AuthorPromptState
   submitAuthorPrompt: (name: string) => void
   cancelAuthorPrompt: () => void
@@ -43,6 +56,16 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   const [aiConfigured, setAiConfigured] = useState(true)
   const [chatOpen, setChatOpenState] = useState(false)
   const [converterOpen, setConverterOpenState] = useState(false)
+  const [userProfile, setUserProfile] = useState<UserProfile>({
+    userKey: '',
+    displayName: null,
+    avoidAllergens: [],
+    dietaryNotes: null,
+    updatedAt: null,
+  })
+  const [pendingSuePrompt, setPendingSuePrompt] = useState<string | null>(null)
+  const pendingSuePromptRef = useRef<string | null>(null)
+  const [identityResolved, setIdentityResolved] = useState(false)
 
   const setChatOpen = useCallback((open: boolean) => {
     setChatOpenState(open)
@@ -52,6 +75,24 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   const setConverterOpen = useCallback((open: boolean) => {
     setConverterOpenState(open)
     if (open) setChatOpenState(false)
+  }, [])
+
+  const openSueWithPrompt = useCallback(
+    (prompt: string) => {
+      const clean = prompt.trim()
+      if (!clean) return
+      pendingSuePromptRef.current = clean
+      setPendingSuePrompt(clean)
+      setChatOpen(true)
+    },
+    [setChatOpen],
+  )
+
+  const consumePendingSuePrompt = useCallback(() => {
+    const current = pendingSuePromptRef.current
+    pendingSuePromptRef.current = null
+    setPendingSuePrompt(null)
+    return current
   }, [])
 
   const [authorPrompt, setAuthorPrompt] = useState<AuthorPromptState>({
@@ -68,6 +109,15 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     const saved = getSavedAuthorName()
     if (saved) setAuthorNameState(saved)
+    const cachedProfile = getSavedDietaryProfile()
+    if (cachedProfile.avoidAllergens.length > 0 || cachedProfile.dietaryNotes) {
+      setUserProfile((prev) => ({
+        ...prev,
+        displayName: saved || prev.displayName,
+        avoidAllergens: cachedProfile.avoidAllergens,
+        dietaryNotes: cachedProfile.dietaryNotes,
+      }))
+    }
 
     // Pull authoritative identity from Caddy auth headers (X-Token-User-Name / Email)
     getHeaderIdentityFn()
@@ -80,6 +130,9 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
         }
       })
       .catch(() => {})
+      .finally(() => {
+        setIdentityResolved(true)
+      })
 
     const onChanged = (e: Event) => {
       if (authManagedRef.current) return
@@ -89,6 +142,55 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
     window.addEventListener('recipes:author-changed', onChanged)
     return () => window.removeEventListener('recipes:author-changed', onChanged)
   }, [])
+
+  useEffect(() => {
+    if (!identityResolved) return
+    let active = true
+    getUserProfileFn({
+      data: {
+        fallbackName: !authManagedRef.current ? authorName || undefined : undefined,
+      },
+    })
+      .then((profile) => {
+        if (!active) return
+        if (profile.updatedAt !== null) {
+          setUserProfile(profile)
+          setSavedDietaryProfile({
+            avoidAllergens: profile.avoidAllergens,
+            dietaryNotes: profile.dietaryNotes,
+          })
+        } else {
+          setUserProfile((prev) => ({
+            ...prev,
+            userKey: profile.userKey,
+            displayName: profile.displayName ?? prev.displayName,
+          }))
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [identityResolved, authorName])
+
+  const updateUserProfile = useCallback(
+    async (input: { avoidAllergens: AllergenKey[]; dietaryNotes: string | null }) => {
+      const saved = await updateUserProfileFn({
+        data: {
+          avoidAllergens: input.avoidAllergens,
+          dietaryNotes: input.dietaryNotes,
+          fallbackName: !authManagedRef.current ? authorName || undefined : undefined,
+        },
+      })
+      setUserProfile(saved)
+      setSavedDietaryProfile({
+        avoidAllergens: saved.avoidAllergens,
+        dietaryNotes: saved.dietaryNotes,
+      })
+      return saved
+    },
+    [authorName],
+  )
 
   const setAuthorName = useCallback((name: string) => {
     if (authManagedRef.current) return
@@ -163,6 +265,11 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
         setChatOpen,
         converterOpen,
         setConverterOpen,
+        userProfile,
+        updateUserProfile,
+        pendingSuePrompt,
+        openSueWithPrompt,
+        consumePendingSuePrompt,
         authorPrompt,
         submitAuthorPrompt,
         cancelAuthorPrompt,

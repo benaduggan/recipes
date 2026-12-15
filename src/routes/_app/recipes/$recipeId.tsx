@@ -19,6 +19,7 @@ import { RecipeCardView, type CookingState } from '@/components/RecipeCardView'
 import { CommentsSection } from '@/components/CommentsSection'
 import { ShareModal } from '@/components/ShareModal'
 import { useAppContext } from '@/components/AppContext'
+import { getAllergenShortLabel } from '@/lib/allergens'
 import { buildLiveRecipeContext } from '@/lib/chat-storage'
 import { computeRemixDiff } from '@/lib/remix-diff'
 import { cn } from '@/lib/utils'
@@ -40,7 +41,8 @@ function RecipeDetailPage() {
   const { bundle: initialBundle, settings } = Route.useLoaderData()
   const router = useRouter()
   const navigate = useNavigate()
-  const { authorName, setLivePageContext, setAiConfigured } = useAppContext()
+  const { authorName, userProfile, openSueWithPrompt, setLivePageContext, setAiConfigured } =
+    useAppContext()
 
   const [bundle, setBundle] = useState(initialBundle)
   const [shareOpen, setShareOpen] = useState(false)
@@ -269,6 +271,13 @@ function RecipeDetailPage() {
         remixBanner={remixBanner}
         altitudeFt={settings.defaultAltitudeFt}
         defaultHighAltitudeOn={settings.altitudeDefaultOn}
+        viewerAvoidAllergens={userProfile.avoidAllergens}
+        onAskSueAboutAllergens={(conflicts) => {
+          const list = conflicts.map(getAllergenShortLabel).join(' and ')
+          openSueWithPrompt(
+            `How can I adapt this recipe to avoid ${list}? Suggest practical ingredient swaps and flag any hidden sources.`,
+          )
+        }}
         onCookingStateChange={handleCookingStateChange}
         onPromoteToHero={handlePromoteHero}
         headerActions={

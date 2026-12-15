@@ -10,6 +10,7 @@ import {
   Loader2,
   MessageSquarePlus,
   Mountain,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -22,9 +23,10 @@ import {
   updateFeedbackStatusFn,
   updateSettingsFn,
 } from '@/server/fns'
-import type { AppFeedback, FeedbackCategory } from '@/lib/types'
+import { ALLERGEN_DEFINITIONS } from '@/lib/allergens'
+import type { AllergenKey, AppFeedback, FeedbackCategory } from '@/lib/types'
 import { useAppContext } from '@/components/AppContext'
-import { formatBytes, formatShortDate } from '@/lib/utils'
+import { cn, formatBytes, formatShortDate } from '@/lib/utils'
 
 const FEEDBACK_CATEGORY_META: Record<
   FeedbackCategory,
@@ -62,13 +64,19 @@ export const Route = createFileRoute('/_app/settings')({
 function SettingsPage() {
   const initial = Route.useLoaderData()
   const router = useRouter()
-  const { authorName, authManaged, setAuthorName } = useAppContext()
+  const { authorName, authManaged, setAuthorName, userProfile, updateUserProfile } =
+    useAppContext()
 
   const [altitudeFt, setAltitudeFt] = useState(String(initial.settings.defaultAltitudeFt))
   const [altitudeDefaultOn, setAltitudeDefaultOn] = useState(
     initial.settings.altitudeDefaultOn,
   )
   const [nameInput, setNameInput] = useState(authorName)
+  const [avoidAllergens, setAvoidAllergens] = useState<AllergenKey[]>(userProfile.avoidAllergens)
+  const [dietaryNotes, setDietaryNotes] = useState(userProfile.dietaryNotes ?? '')
+  const [savingDietary, setSavingDietary] = useState(false)
+  const [savedDietary, setSavedDietary] = useState(false)
+  const [dietaryError, setDietaryError] = useState<string | null>(null)
   const [backups, setBackups] = useState(initial.backups)
   const [feedbackItems, setFeedbackItems] = useState<AppFeedback[]>(initial.feedback)
   const [busyFeedbackId, setBusyFeedbackId] = useState<string | null>(null)
@@ -88,6 +96,11 @@ function SettingsPage() {
   useEffect(() => {
     setNameInput((prev) => (prev === '' ? authorName : prev))
   }, [authorName])
+
+  useEffect(() => {
+    setAvoidAllergens(userProfile.avoidAllergens)
+    setDietaryNotes(userProfile.dietaryNotes ?? '')
+  }, [userProfile.avoidAllergens, userProfile.dietaryNotes])
 
   const openFeedbackCount = feedbackItems.filter((f) => f.status === 'open').length
 
@@ -148,6 +161,30 @@ function SettingsPage() {
     setAuthorName(nameInput)
     setSavedName(true)
     setTimeout(() => setSavedName(false), 2000)
+  }
+
+  const toggleProfileAllergen = (key: AllergenKey) => {
+    setAvoidAllergens((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    )
+  }
+
+  const handleSaveDietary = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSavingDietary(true)
+    setDietaryError(null)
+    try {
+      await updateUserProfile({
+        avoidAllergens,
+        dietaryNotes: dietaryNotes.trim() || null,
+      })
+      setSavedDietary(true)
+      setTimeout(() => setSavedDietary(false), 2000)
+    } catch (err) {
+      setDietaryError(err instanceof Error ? err.message : 'Failed to save dietary restrictions')
+    } finally {
+      setSavingDietary(false)
+    }
   }
 
   const handleBackupNow = async () => {
@@ -223,6 +260,101 @@ function SettingsPage() {
             </form>
           </>
         )}
+      </section>
+
+      {/* Dietary Restrictions & Allergens */}
+      <section className="recipe-paper rounded-3xl p-6">
+        <div className="mb-3 flex items-center gap-2.5">
+          <ShieldAlert className="h-5 w-5 text-rust" />
+          <div>
+            <h2 className="font-display text-xl font-semibold text-espresso">
+              Dietary Restrictions &amp; Allergens
+            </h2>
+            <p className="text-xs text-espresso-muted">
+              Used for quick search filtering, warnings on recipe cards, and tailored ingredient swaps from Sue.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveDietary} className="space-y-4">
+          <div>
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-espresso-muted">
+              Allergens to avoid
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {ALLERGEN_DEFINITIONS.map((def) => {
+                const checked = avoidAllergens.includes(def.key)
+                return (
+                  <label
+                    key={def.key}
+                    className={cn(
+                      'inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition select-none',
+                      checked
+                        ? 'border-rust bg-rust-soft text-rust'
+                        : 'border-border-warm bg-cream/55 text-espresso-soft hover:border-rust/40 hover:text-espresso',
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleProfileAllergen(def.key)}
+                      className="h-3.5 w-3.5 rounded accent-rust"
+                    />
+                    <span>{def.label}</span>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="dietary-notes"
+              className="mb-1 block text-xs font-semibold uppercase tracking-wider text-espresso-muted"
+            >
+              Additional Dietary Notes (optional)
+            </label>
+            <textarea
+              id="dietary-notes"
+              rows={2}
+              maxLength={500}
+              value={dietaryNotes}
+              onChange={(e) => setDietaryNotes(e.target.value)}
+              placeholder="e.g. No cilantro, vegetarian, strict celiac cross-contamination, prefer oat milk…"
+              className="w-full rounded-xl border border-border-warm bg-cream/50 px-3.5 py-2.5 text-sm text-espresso focus:border-rust focus:bg-paper focus:outline-none"
+            />
+          </div>
+
+          {dietaryError && (
+            <div className="rounded-xl border border-rust/30 bg-rust-soft px-3.5 py-2 text-xs text-rust">
+              {dietaryError}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              disabled={savingDietary}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rust px-4 py-2 text-xs font-semibold text-paper transition hover:bg-rust-dark disabled:opacity-50"
+            >
+              {savingDietary && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {savedDietary && !savingDietary && <Check className="h-3.5 w-3.5" />}
+              {savedDietary ? 'Saved' : 'Save Dietary Preferences'}
+            </button>
+            {(avoidAllergens.length > 0 || dietaryNotes.trim()) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAvoidAllergens([])
+                  setDietaryNotes('')
+                }}
+                className="text-xs font-medium text-espresso-muted hover:text-rust"
+              >
+                Clear selections
+              </button>
+            )}
+          </div>
+        </form>
       </section>
 
       {/* High Altitude Settings */}

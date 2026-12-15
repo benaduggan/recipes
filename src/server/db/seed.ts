@@ -20,6 +20,8 @@ export const SAMPLE_CORN_CASSEROLE: RecipeInput = {
   sourceUrl: null,
   authorName: 'Ben',
   tags: ['side-dish', 'holiday', 'baking'],
+  allergens: ['dairy', 'eggs', 'wheat', 'gluten'],
+  allergensReviewed: true,
   ingredients: [
     {
       sortOrder: 0,
@@ -138,6 +140,8 @@ export const SAMPLE_OVERNIGHT_FRENCH_TOAST: RecipeInput = {
   sourceUrl: null,
   authorName: 'Family Kitchen',
   tags: ['breakfast', 'brunch', 'make-ahead', 'holiday', 'baking'],
+  allergens: ['dairy', 'eggs', 'wheat', 'gluten'],
+  allergensReviewed: true,
   ingredients: [
     {
       sortOrder: 0,
@@ -335,6 +339,8 @@ export const SAMPLE_PAPRIKAS: RecipeInput = {
   sourceUrl: null,
   authorName: 'Family Kitchen',
   tags: ['dinner', 'chicken', 'comfort-food', 'hungarian', 'stovetop'],
+  allergens: ['dairy', 'eggs', 'wheat', 'gluten', 'chicken'],
+  allergensReviewed: true,
   ingredients: [
     {
       sortOrder: 0,
@@ -525,6 +531,8 @@ export const SAMPLE_LISAS_MAC_AND_CHEESE: RecipeInput = {
   sourceUrl: null,
   authorName: 'Lisa',
   tags: ['dinner', 'side-dish', 'comfort-food', 'vegetarian', 'baking', 'pasta'],
+  allergens: ['dairy', 'eggs', 'wheat', 'gluten'],
+  allergensReviewed: true,
   ingredients: [
     {
       sortOrder: 0,
@@ -712,6 +720,8 @@ export const SAMPLE_POMEGRANATE_WHISKEY_SOUR: RecipeInput = {
   sourceUrl: null,
   authorName: 'Ellie',
   tags: ['cocktail', 'drinks', 'whiskey', 'bourbon', 'fall', 'holiday'],
+  allergens: ['eggs'],
+  allergensReviewed: true,
   ingredients: [
     {
       sortOrder: 0,

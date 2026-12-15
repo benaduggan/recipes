@@ -9,13 +9,20 @@ import {
   Mountain,
   Plus,
   Scale,
+  ShieldAlert,
   Sparkles,
   Star,
   Trash2,
   UtensilsCrossed,
   X,
 } from 'lucide-react'
-import type { Photo, Recipe, RecipeInput, RecipeType, Tag } from '@/lib/types'
+import {
+  ALLERGEN_DEFINITIONS,
+  getAllergenShortLabel,
+  normalizeAllergens,
+  suggestAllergensFromIngredients,
+} from '@/lib/allergens'
+import type { AllergenKey, Photo, Recipe, RecipeInput, RecipeType, Tag } from '@/lib/types'
 import { parseIngredientLine } from '@/lib/ingredient-parser'
 import {
   hydrateIngredientItems,
@@ -62,6 +69,7 @@ export interface RecipeEditorInitialData {
   heroPhotoId?: string | null
   sourceUrl?: string | null
   tags?: string[]
+  allergens?: AllergenKey[]
   ingredients?: Array<{
     sectionHeader?: string | null
     quantity?: number | null
@@ -176,6 +184,11 @@ export function RecipeEditor({
   })
   const [tagInput, setTagInput] = useState('')
 
+  // Allergens
+  const [selectedAllergens, setSelectedAllergens] = useState<AllergenKey[]>(() =>
+    normalizeAllergens(initialData?.allergens ?? existingRecipe?.allergens ?? []),
+  )
+
   // Photos
   const [photos, setPhotos] = useState<Photo[]>(existingRecipe?.photos ?? [])
   const [heroPhotoId, setHeroPhotoId] = useState<string | null>(
@@ -229,6 +242,7 @@ export function RecipeEditor({
         stepItems,
         selectedTags,
         tagInput,
+        selectedAllergens,
         pendingPhotoCount: pendingPhotos.length,
       }),
     [
@@ -255,6 +269,7 @@ export function RecipeEditor({
       stepItems,
       selectedTags,
       tagInput,
+      selectedAllergens,
       pendingPhotos.length,
     ],
   )
@@ -508,6 +523,33 @@ export function RecipeEditor({
     await onPhotosChanged?.()
   }
 
+  const detectedAllergens = useMemo(
+    () => suggestAllergensFromIngredients(serializeIngredientItems(ingredientItems)),
+    [ingredientItems],
+  )
+  const suggestedKeySet = useMemo(
+    () => new Set(detectedAllergens.map((d) => d.allergen)),
+    [detectedAllergens],
+  )
+  const uncheckedSuggestions = useMemo(
+    () => detectedAllergens.filter((d) => !selectedAllergens.includes(d.allergen)),
+    [detectedAllergens, selectedAllergens],
+  )
+
+  const toggleAllergen = (key: AllergenKey) => {
+    setSelectedAllergens((prev) =>
+      normalizeAllergens(
+        prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+      ),
+    )
+  }
+
+  const applySuggestedAllergens = () => {
+    setSelectedAllergens((prev) =>
+      normalizeAllergens([...prev, ...detectedAllergens.map((d) => d.allergen)]),
+    )
+  }
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault()
     if (isRemix && !remixLabel.trim()) {
@@ -558,6 +600,8 @@ export function RecipeEditor({
       ingredients: cleanedIngredients,
       steps: cleanedSteps,
       tags: selectedTags,
+      allergens: selectedAllergens,
+      allergensReviewed: true,
     }
 
     setSaving(true)
@@ -874,6 +918,81 @@ export function RecipeEditor({
             />
           </div>
         </div>
+      </section>
+
+      {/* Allergens Card */}
+      <section className="recipe-paper rounded-3xl p-5 sm:p-7">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="h-5 w-5 text-rust" />
+            <div>
+              <h2 className="font-display text-xl font-semibold text-espresso">
+                Allergens &amp; Dietary Flags
+              </h2>
+              <p className="text-xs text-espresso-muted">
+                Check everything this recipe contains so family members can filter safely.
+              </p>
+            </div>
+          </div>
+          {selectedAllergens.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSelectedAllergens([])}
+              className="text-xs font-medium text-espresso-muted hover:text-rust"
+            >
+              Clear ({selectedAllergens.length})
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {ALLERGEN_DEFINITIONS.map((def) => {
+            const checked = selectedAllergens.includes(def.key)
+            const suggested = !checked && suggestedKeySet.has(def.key)
+            return (
+              <label
+                key={def.key}
+                className={cn(
+                  'inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition select-none',
+                  checked
+                    ? 'border-rust bg-rust-soft text-rust'
+                    : suggested
+                      ? 'border-dashed border-rust/55 bg-butter-soft/75 text-espresso hover:border-rust'
+                      : 'border-border-warm bg-cream/55 text-espresso-soft hover:border-rust/40 hover:text-espresso',
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleAllergen(def.key)}
+                  className="h-3.5 w-3.5 rounded accent-rust"
+                />
+                <span>{def.label}</span>
+              </label>
+            )
+          })}
+        </div>
+
+        {uncheckedSuggestions.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-butter/60 bg-butter-soft/65 px-3.5 py-2.5 text-xs text-espresso">
+            <span>
+              <strong>Detected from ingredients:</strong>{' '}
+              {uncheckedSuggestions
+                .map(
+                  (d) =>
+                    `${getAllergenShortLabel(d.allergen)} (${d.matchedIngredients.slice(0, 2).join(', ')})`,
+                )
+                .join(' · ')}
+            </span>
+            <button
+              type="button"
+              onClick={applySuggestedAllergens}
+              className="shrink-0 rounded-xl bg-espresso px-3 py-1 text-[11px] font-semibold text-paper transition hover:bg-rust"
+            >
+              Check suggested
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Tags & Photos */}

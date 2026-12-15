@@ -96,6 +96,7 @@ function RemixRecipePage() {
             altitudeNotes: sourceRecipe.altitudeNotes,
             sourceUrl: sourceRecipe.sourceUrl,
             tags: proposal.tags.length > 0 ? proposal.tags : sourceRecipe.tags.map((t) => t.name),
+            allergens: proposal.allergens,
             ingredients: proposal.ingredients.map((i) => ({
               ...i,
               weightIsEstimated: i.weightGrams != null,
@@ -129,6 +130,7 @@ function RemixRecipePage() {
       altitudeNotes: sourceRecipe.altitudeNotes,
       sourceUrl: sourceRecipe.sourceUrl,
       tags: sourceRecipe.tags.map((t) => t.name),
+      allergens: sourceRecipe.allergens,
       ingredients: sourceRecipe.ingredients.map((i) => ({
         sectionHeader: i.sectionHeader,
         quantity: i.quantity,

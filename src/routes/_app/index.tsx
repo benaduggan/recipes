@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import {
+  Check,
   Clock,
   GitFork,
   Loader2,
@@ -9,6 +10,8 @@ import {
   Mountain,
   PenLine,
   Search,
+  ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Users,
   UtensilsCrossed,
@@ -17,13 +20,19 @@ import {
 import { z } from 'zod'
 import { getHomeAiContextFn, listRecipesFn } from '@/server/fns'
 import type { RecipeSort } from '@/server/recipes'
-import type { RecipeSummary, RecipeType, Tag } from '@/lib/types'
+import {
+  ALLERGEN_DEFINITIONS,
+  getAllergenShortLabel,
+  normalizeAllergens,
+} from '@/lib/allergens'
+import type { AllergenKey, RecipeSummary, RecipeType, Tag } from '@/lib/types'
 import { formatCompactYield } from '@/lib/scaling'
 import { cn, formatTotalTime } from '@/lib/utils'
 import { useAppContext } from '@/components/AppContext'
 import { IngredientsPeekPopover } from '@/components/IngredientsPeekPopover'
 import { RecipeHeroImage } from '@/components/RecipeHeroImage'
 import { CardTagList } from '@/components/TagsPeekPopover'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 const MAX_VISIBLE_TAGS = 8
 
@@ -33,6 +42,7 @@ const HomeSearchSchema = z.object({
   q: z.string().optional().catch(undefined),
   tag: z.string().optional().catch(undefined),
   type: z.enum(['all', 'food', 'drink']).optional().catch(undefined),
+  exclude: z.string().optional().catch(undefined),
   sort: z.enum(['recent', 'alpha']).optional().catch(undefined),
 })
 
@@ -42,14 +52,17 @@ export const Route = createFileRoute('/_app/')({
     q: search.q,
     tag: search.tag,
     type: search.type,
+    exclude: search.exclude,
     sort: search.sort,
   }),
   loader: async ({ deps }) => {
+    const excludeList = deps.exclude ? normalizeAllergens(deps.exclude) : []
     return listRecipesFn({
       data: {
         q: deps.q,
         tags: deps.tag ? [deps.tag] : undefined,
         recipeType: deps.type && deps.type !== 'all' ? deps.type : undefined,
+        excludeAllergens: excludeList.length > 0 ? excludeList : undefined,
         sort: deps.sort,
       },
     })
@@ -60,12 +73,15 @@ export const Route = createFileRoute('/_app/')({
 function HomePage() {
   const initialData = Route.useLoaderData()
   const searchParams = Route.useSearch()
-  const { setLivePageContext, setAiConfigured } = useAppContext()
+  const { userProfile, setLivePageContext, setAiConfigured } = useAppContext()
 
   const [query, setQuery] = useState(searchParams.q ?? '')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(searchParams.type ?? 'all')
   const [selectedTags, setSelectedTags] = useState<string[]>(
     searchParams.tag ? [searchParams.tag] : [],
+  )
+  const [excludedAllergens, setExcludedAllergens] = useState<AllergenKey[]>(() =>
+    searchParams.exclude ? normalizeAllergens(searchParams.exclude) : [],
   )
   const [showAllTags, setShowAllTags] = useState(false)
   const [sort, setSort] = useState<RecipeSort>(searchParams.sort ?? 'recent')
@@ -122,6 +138,7 @@ function HomePage() {
             q: query.trim() || undefined,
             tags: selectedTags.length > 0 ? selectedTags : undefined,
             recipeType: typeFilter === 'all' ? undefined : typeFilter,
+            excludeAllergens: excludedAllergens.length > 0 ? excludedAllergens : undefined,
             sort,
           },
         })
@@ -135,7 +152,7 @@ function HomePage() {
       }
     }, 140)
     return () => clearTimeout(timer)
-  }, [query, selectedTags, typeFilter, sort])
+  }, [query, selectedTags, typeFilter, excludedAllergens, sort])
 
   const handleTypeChange = (next: TypeFilter) => {
     setTypeFilter(next)
@@ -149,6 +166,28 @@ function HomePage() {
     )
   }
 
+  const toggleExcludedAllergen = (key: AllergenKey) => {
+    setExcludedAllergens((prev) =>
+      normalizeAllergens(
+        prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+      ),
+    )
+  }
+
+  const profileAllergens = userProfile.avoidAllergens
+  const allProfileApplied =
+    profileAllergens.length > 0 &&
+    profileAllergens.every((a) => excludedAllergens.includes(a))
+
+  const toggleMyRestrictions = () => {
+    if (profileAllergens.length === 0) return
+    if (allProfileApplied) {
+      setExcludedAllergens((prev) => prev.filter((a) => !profileAllergens.includes(a)))
+    } else {
+      setExcludedAllergens((prev) => normalizeAllergens([...prev, ...profileAllergens]))
+    }
+  }
+
   // Show top tags by usage (always keeping any selected tags visible)
   const visibleTags = showAllTags
     ? allTags
@@ -158,7 +197,12 @@ function HomePage() {
       ].slice(0, Math.max(MAX_VISIBLE_TAGS, selectedTags.length))
 
   const hiddenTagCount = Math.max(0, allTags.length - visibleTags.length)
-  const hasFilters = Boolean(query.trim() || selectedTags.length > 0 || typeFilter !== 'all')
+  const hasFilters = Boolean(
+    query.trim() ||
+      selectedTags.length > 0 ||
+      typeFilter !== 'all' ||
+      excludedAllergens.length > 0,
+  )
 
   const searchPlaceholder =
     typeFilter === 'drink'
@@ -237,6 +281,102 @@ function HomePage() {
                 </button>
               ))}
             </div>
+
+            {/* Opt-in Allergen / Dietary Filter Popover */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Filter recipes by allergens"
+                  className={cn(
+                    'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition',
+                    excludedAllergens.length > 0
+                      ? 'border-rust bg-rust-soft text-rust shadow-2xs'
+                      : 'border-border-warm bg-cream/70 text-espresso-soft hover:border-rust/40 hover:text-espresso',
+                  )}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>Filter</span>
+                  {excludedAllergens.length > 0 && (
+                    <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rust px-1 text-[10px] font-bold text-paper">
+                      {excludedAllergens.length}
+                    </span>
+                  )}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-80 p-4">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <span className="font-display text-base font-semibold text-espresso">
+                    Allergen Filters
+                  </span>
+                  {excludedAllergens.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setExcludedAllergens([])}
+                      className="cursor-pointer text-xs font-semibold text-rust hover:underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                {profileAllergens.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={toggleMyRestrictions}
+                    className={cn(
+                      'mb-3 flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition',
+                      allProfileApplied
+                        ? 'border-rust bg-rust-soft text-rust'
+                        : 'border-border-warm bg-cream/65 text-espresso hover:border-rust/40',
+                    )}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                      Use my restrictions ({profileAllergens.length})
+                    </span>
+                    <span className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-current">
+                      {allProfileApplied && <Check className="h-2.5 w-2.5" />}
+                    </span>
+                  </button>
+                ) : (
+                  <Link
+                    to="/settings"
+                    className="mb-3 block rounded-xl border border-dashed border-border-warm bg-cream/45 px-3 py-2 text-[11px] font-medium text-espresso-muted transition hover:border-rust/40 hover:text-rust"
+                  >
+                    Set your dietary restrictions in Settings &rarr;
+                  </Link>
+                )}
+
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
+                  Exclude recipes containing
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ALLERGEN_DEFINITIONS.map((def) => {
+                    const checked = excludedAllergens.includes(def.key)
+                    return (
+                      <label
+                        key={def.key}
+                        className={cn(
+                          'flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition select-none',
+                          checked
+                            ? 'border-rust bg-rust-soft text-rust'
+                            : 'border-border-warm bg-cream/40 text-espresso-soft hover:border-rust/35 hover:text-espresso',
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleExcludedAllergen(def.key)}
+                          className="h-3.5 w-3.5 rounded accent-rust"
+                        />
+                        <span className="truncate">{def.shortLabel}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
           </div>
         </div>
 
@@ -261,6 +401,34 @@ function HomePage() {
             </button>
           )}
         </div>
+
+        {/* Active Allergen Exclusion Chips */}
+        {excludedAllergens.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-espresso-muted">
+              Excluding:
+            </span>
+            {excludedAllergens.map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => toggleExcludedAllergen(key)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-rust/40 bg-rust-soft px-2.5 py-0.5 text-xs font-semibold text-rust transition hover:bg-rust hover:text-paper"
+                aria-label={`Remove ${getAllergenShortLabel(key)} exclusion`}
+              >
+                <span>No {getAllergenShortLabel(key)}</span>
+                <X className="h-3 w-3" />
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setExcludedAllergens([])}
+              className="ml-1 cursor-pointer text-xs font-medium text-rust hover:underline"
+            >
+              Clear exclusions
+            </button>
+          </div>
+        )}
 
         {/* Multi-Tag Filter Chips (capped to keep search compact) */}
         {allTags.length > 0 && (
@@ -343,6 +511,7 @@ function HomePage() {
                 onClick={() => {
                   setQuery('')
                   setSelectedTags([])
+                  setExcludedAllergens([])
                   setTypeFilter('all')
                 }}
                 className="mt-5 rounded-xl bg-espresso px-5 py-2.5 text-sm font-semibold text-paper hover:bg-rust"

@@ -6,9 +6,10 @@ import {
   streamKitchenAssistant,
   type KitchenAssistantGlobalContext,
 } from '@/server/ai'
-import { resolveAuthorName } from '@/server/identity'
-import { getAppSettings, getLibrarySnapshotForAi } from '@/server/recipes'
-import type { LivePageContext } from '@/lib/types'
+import { resolveAuthorName, resolveUserKey } from '@/server/identity'
+import { getAppSettings, getLibrarySnapshotForAi, getUserProfile } from '@/server/recipes'
+import { AllergenKeySchema, type LivePageContext } from '@/lib/types'
+import { normalizeAllergens } from '@/lib/allergens'
 
 const ChatRequestSchema = z.object({
   messages: z.array(z.custom<UIMessage>((val) => val !== null && typeof val === 'object')).min(1).max(60),
@@ -24,6 +25,12 @@ const ChatRequestSchema = z.object({
     .optional(),
   authorName: z.string().trim().max(80).optional(),
   currentPath: z.string().trim().max(300).optional(),
+  dietaryRestrictions: z
+    .object({
+      avoidAllergens: z.array(AllergenKeySchema).optional(),
+      dietaryNotes: z.string().trim().max(500).nullable().optional(),
+    })
+    .optional(),
 })
 
 function formatCurrentDate(): string {
@@ -53,6 +60,22 @@ export const Route = createFileRoute('/api/ai/chat')({
           const settings = getAppSettings()
           const library = getLibrarySnapshotForAi()
           const authorName = resolveAuthorName(request.headers, parsed.data.authorName)
+          const userKey = resolveUserKey(request.headers, parsed.data.authorName)
+          const serverProfile = getUserProfile(userKey)
+          const dietaryRestrictions =
+            serverProfile.updatedAt !== null
+              ? {
+                  avoidAllergens: serverProfile.avoidAllergens,
+                  dietaryNotes: serverProfile.dietaryNotes,
+                }
+              : parsed.data.dietaryRestrictions
+                ? {
+                    avoidAllergens: normalizeAllergens(
+                      parsed.data.dietaryRestrictions.avoidAllergens ?? [],
+                    ),
+                    dietaryNotes: parsed.data.dietaryRestrictions.dietaryNotes ?? null,
+                  }
+                : undefined
 
           const globalContext: KitchenAssistantGlobalContext = {
             authorName,
@@ -61,6 +84,7 @@ export const Route = createFileRoute('/api/ai/chat')({
             altitudeDefaultOn: settings.altitudeDefaultOn,
             library,
             currentPath: parsed.data.currentPath ?? null,
+            dietaryRestrictions,
           }
 
           const validUiMessages = parsed.data.messages

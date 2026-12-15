@@ -13,6 +13,7 @@ import {
   getRecipeById,
   getRecipeByShareToken,
   getRecipeFamilyBundle,
+  getUserProfile,
   listAllTags,
   listDeletedRecipes,
   listFeedback,
@@ -28,10 +29,11 @@ import {
   updateComment,
   updateFeedbackStatus,
   updateRecipe,
+  upsertUserProfile,
   type RecipeSort,
 } from './recipes'
 import { listBackups, runSqliteBackup } from './backup'
-import { extractHeaderIdentity, resolveAuthorName } from './identity'
+import { extractHeaderIdentity, resolveAuthorName, resolveUserKey } from './identity'
 import {
   estimateWeightsWithAi,
   extractRecipeWithAi,
@@ -39,7 +41,7 @@ import {
   suggestHighAltitudeWithAi,
 } from './ai'
 import type { ImportedRemoteImage } from './url-fetcher'
-import { RecipeInputSchema } from '@/lib/types'
+import { AllergenKeySchema, RecipeInputSchema } from '@/lib/types'
 
 export const getHeaderIdentityFn = createServerFn({ method: 'GET' }).handler(async () => {
   const headers = getRequestHeaders()
@@ -51,6 +53,38 @@ export const getHeaderIdentityFn = createServerFn({ method: 'GET' }).handler(asy
   }
 })
 
+export const getUserProfileFn = createServerFn({ method: 'GET' })
+  .validator(
+    z
+      .object({
+        fallbackName: z.string().trim().max(80).optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }) => {
+    const userKey = resolveUserKey(getRequestHeaders(), data?.fallbackName)
+    return getUserProfile(userKey)
+  })
+
+export const updateUserProfileFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      avoidAllergens: z.array(AllergenKeySchema),
+      dietaryNotes: z.string().trim().max(500).nullable().optional(),
+      fallbackName: z.string().trim().max(80).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const headers = getRequestHeaders()
+    const userKey = resolveUserKey(headers, data.fallbackName)
+    const displayName = resolveAuthorName(headers, data.fallbackName)
+    return upsertUserProfile(userKey, {
+      displayName,
+      avoidAllergens: data.avoidAllergens,
+      dietaryNotes: data.dietaryNotes ?? null,
+    })
+  })
+
 export const listRecipesFn = createServerFn({ method: 'GET' })
   .validator(
     z
@@ -58,6 +92,7 @@ export const listRecipesFn = createServerFn({ method: 'GET' })
         q: z.string().optional(),
         tags: z.array(z.string()).optional(),
         recipeType: z.enum(['food', 'drink']).optional(),
+        excludeAllergens: z.array(z.string()).optional(),
         sort: z.enum(['recent', 'cooked', 'alpha']).optional(),
       })
       .optional(),
@@ -67,6 +102,7 @@ export const listRecipesFn = createServerFn({ method: 'GET' })
       q: data?.q,
       tags: data?.tags,
       recipeType: data?.recipeType,
+      excludeAllergens: data?.excludeAllergens,
       sort: data?.sort as RecipeSort | undefined,
     })
     const allTags = listAllTags(data?.recipeType)

@@ -41,3 +41,16 @@ export function resolveAuthorName(headers: Headers, fallbackName?: string): stri
   if (cleanFallback) return cleanFallback
   return 'Family Member'
 }
+
+/**
+ * Resolves a stable key for user-scoped preferences (such as dietary restrictions):
+ * prefers verified reverse-proxy email or username, falling back to a local profile key.
+ */
+export function resolveUserKey(headers: Headers, fallbackName?: string): string {
+  const { name, email } = extractHeaderIdentity(headers)
+  if (email) return `email:${email.toLowerCase()}`
+  if (name) return `auth:${name.toLowerCase()}`
+  const cleanFallback = (fallbackName || '').trim()
+  if (cleanFallback) return `local:${cleanFallback.toLowerCase()}`
+  return 'local:default'
+}

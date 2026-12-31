@@ -200,3 +200,15 @@ export const userProfiles = sqliteTable('user_profiles', {
     .notNull()
     .default(sql`CURRENT_TIMESTAMP`),
 })
+
+export const userFavorites = sqliteTable(
+  'user_favorites',
+  {
+    userKey: text('user_key').notNull().references(() => userProfiles.userKey, { onDelete: 'cascade' }),
+    recipeId: text('recipe_id').notNull().references(() => recipes.id, { onDelete: 'cascade' }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userKey, t.recipeId] }),
+    index('idx_user_favorites_recipe_id').on(t.recipeId),
+  ],
+)

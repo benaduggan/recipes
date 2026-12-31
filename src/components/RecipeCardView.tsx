@@ -27,6 +27,7 @@ import {
   suggestAllergensFromIngredients,
 } from '@/lib/allergens'
 import type { AllergenKey, MeasureMode, Photo, Recipe } from '@/lib/types'
+import { resolveCookingDefaults, type CookingDefaults, type CookingState } from '@/lib/share-settings'
 import type { RemixDiffSummary } from '@/lib/remix-diff'
 import { formatIngredientForDisplay } from '@/lib/density'
 import {
@@ -43,11 +44,7 @@ import { RecipeHeroImage } from './RecipeHeroImage'
 const FOOD_SCALE_PRESETS = [0.5, 1, 1.5, 2, 3]
 const DRINK_SCALE_PRESETS = [1, 2, 4, 6]
 
-export interface CookingState {
-  multiplier: number
-  measureMode: MeasureMode
-  highAltitude: boolean
-}
+export type { CookingState } from '@/lib/share-settings'
 
 export interface RemixBannerInfo {
   label: string
@@ -62,6 +59,8 @@ interface RecipeCardViewProps {
   remixBanner?: RemixBannerInfo | null
   altitudeFt: number
   defaultHighAltitudeOn?: boolean
+  cookingDefaults?: CookingDefaults
+  persistChecklist?: boolean
   isPublicShare?: boolean
   shareToken?: string
   viewerAvoidAllergens?: AllergenKey[]
@@ -82,6 +81,8 @@ export function RecipeCardView({
   remixBanner = null,
   altitudeFt,
   defaultHighAltitudeOn = false,
+  cookingDefaults,
+  persistChecklist = true,
   isPublicShare = false,
   shareToken,
   viewerAvoidAllergens = [],
@@ -93,13 +94,14 @@ export function RecipeCardView({
   const isDrink = recipe.recipeType === 'drink'
   const scalePresets = isDrink ? DRINK_SCALE_PRESETS : FOOD_SCALE_PRESETS
 
-  const [multiplier, setMultiplier] = useState(1)
-  const [customMultText, setCustomMultText] = useState('1')
+  const initialCooking = resolveCookingDefaults(recipe.recipeType, cookingDefaults, defaultHighAltitudeOn)
+  const [multiplier, setMultiplier] = useState(initialCooking.multiplier)
+  const [customMultText, setCustomMultText] = useState(String(Number(initialCooking.multiplier.toFixed(2))))
   const [targetServingsText, setTargetServingsText] = useState(
-    String(Math.max(1, Math.round(recipe.servings))),
+    String(Math.max(1, Math.round(recipe.servings * initialCooking.multiplier))),
   )
-  const [measureMode, setMeasureMode] = useState<MeasureMode>('volume')
-  const [highAltitude, setHighAltitude] = useState(isDrink ? false : defaultHighAltitudeOn)
+  const [measureMode, setMeasureMode] = useState<MeasureMode>(initialCooking.measureMode)
+  const [highAltitude, setHighAltitude] = useState(initialCooking.highAltitude)
   const [checkedIngredients, setCheckedIngredients] = useState<Set<string>>(new Set())
   const [checkedSteps, setCheckedSteps] = useState<Set<string>>(new Set())
   const [copied, setCopied] = useState(false)
@@ -108,17 +110,22 @@ export function RecipeCardView({
 
   // Reset mode when switching recipes or between food/drink
   useEffect(() => {
-    setMultiplier(1)
-    setCustomMultText('1')
-    setTargetServingsText(String(Math.max(1, Math.round(recipe.servings))))
-    setMeasureMode('volume')
-    if (isDrink) setHighAltitude(false)
-  }, [recipe.id, recipe.servings, isDrink])
+    setMultiplier(initialCooking.multiplier)
+    setCustomMultText(String(Number(initialCooking.multiplier.toFixed(2))))
+    setTargetServingsText(String(Math.max(1, Math.round(recipe.servings * initialCooking.multiplier))))
+    setMeasureMode(initialCooking.measureMode)
+    setHighAltitude(initialCooking.highAltitude)
+  }, [recipe.id, recipe.servings, initialCooking.multiplier, initialCooking.measureMode, initialCooking.highAltitude])
 
   const storageKey = `checklist:${isPublicShare ? 'share' : 'app'}:${recipe.id}`
 
-  // Load persisted checklist state from sessionStorage
+  // Shared links start a fresh checklist, independently of the viewer's normal recipe progress.
   useEffect(() => {
+    if (!persistChecklist) {
+      setCheckedIngredients(new Set())
+      setCheckedSteps(new Set())
+      return
+    }
     try {
       const raw = window.sessionStorage.getItem(storageKey)
       if (!raw) {
@@ -132,10 +139,11 @@ export function RecipeCardView({
     } catch {
       // ignore storage errors
     }
-  }, [storageKey])
+  }, [storageKey, persistChecklist])
 
   // Persist checklist state on change
   const saveChecklist = (nextIng: Set<string>, nextSteps: Set<string>) => {
+    if (!persistChecklist) return
     try {
       const payload: ChecklistPersistence = {
         ingredients: Array.from(nextIng),

@@ -83,6 +83,8 @@ Every recipe automatically comes with a ready-to-share `/share/<24-char-token>` 
    - `/assets/*`, `/icons/*`, `/manifest.json`, `/favicon.svg`, `/robots.txt` — static frontend bundles & icons
 2. Keep **everything else** (`/`, `/recipes/*`, `/trash`, `/settings`, `/_serverFn/*`, `/api/ai/*`, `/api/uploads/*`, and all `POST` requests) strictly behind your auth policy.
 
+Shared links can include cooking defaults in the query string (batch multiplier, measurement mode, and high-altitude mode). Shared links start with a fresh checklist, and the viewer can check items as they cook. Signed-in viewers are automatically redirected to the corresponding private recipe or remix with those defaults preserved: immediately during SSR if the proxy injects identity headers on `/share/*`, or client-side via a lightweight `/api/auth-status` check when `/share/*` bypasses proxy authentication (as in the example below). Guests stay on the read-only public card, and the Share modal's public preview (`?preview=true`) bypasses this redirect.
+
 See [`deploy/Caddyfile.example`](../deploy/Caddyfile.example) for a complete, ready-to-adapt Caddy configuration:
 
 ```caddyfile

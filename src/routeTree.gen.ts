@@ -13,6 +13,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTrashRouteImport } from './routes/_app/trash'
+import { Route as ApiAuthStatusRouteImport } from './routes/api/auth-status'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ShareTokenRouteImport } from './routes/share/$token'
 import { Route as AppRecipesRecipeIdRouteImport } from './routes/_app/recipes/$recipeId'
@@ -44,6 +45,11 @@ const AppTrashRoute = AppTrashRouteImport.update({
   id: '/trash',
   path: '/trash',
   getParentRoute: () => AppRoute,
+} as any)
+const ApiAuthStatusRoute = ApiAuthStatusRouteImport.update({
+  id: '/api/auth-status',
+  path: '/api/auth-status',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
@@ -112,6 +118,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/settings': typeof AppSettingsRoute
   '/trash': typeof AppTrashRoute
+  '/api/auth-status': typeof ApiAuthStatusRoute
   '/api/health': typeof ApiHealthRoute
   '/share/$token': typeof ShareTokenRoute
   '/recipes/$recipeId': typeof AppRecipesRecipeIdRoute
@@ -128,6 +135,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/settings': typeof AppSettingsRoute
   '/trash': typeof AppTrashRoute
+  '/api/auth-status': typeof ApiAuthStatusRoute
   '/api/health': typeof ApiHealthRoute
   '/share/$token': typeof ShareTokenRoute
   '/': typeof AppIndexRoute
@@ -147,6 +155,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/_app/settings': typeof AppSettingsRoute
   '/_app/trash': typeof AppTrashRoute
+  '/api/auth-status': typeof ApiAuthStatusRoute
   '/api/health': typeof ApiHealthRoute
   '/share/$token': typeof ShareTokenRoute
   '/_app/': typeof AppIndexRoute
@@ -167,6 +176,7 @@ export interface FileRouteTypes {
     | '/'
     | '/settings'
     | '/trash'
+    | '/api/auth-status'
     | '/api/health'
     | '/share/$token'
     | '/recipes/$recipeId'
@@ -183,6 +193,7 @@ export interface FileRouteTypes {
   to:
     | '/settings'
     | '/trash'
+    | '/api/auth-status'
     | '/api/health'
     | '/share/$token'
     | '/'
@@ -201,6 +212,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/_app/settings'
     | '/_app/trash'
+    | '/api/auth-status'
     | '/api/health'
     | '/share/$token'
     | '/_app/'
@@ -218,6 +230,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  ApiAuthStatusRoute: typeof ApiAuthStatusRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ShareTokenRoute: typeof ShareTokenRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
@@ -255,6 +268,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/trash'
       preLoaderRoute: typeof AppTrashRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/api/auth-status': {
+      id: '/api/auth-status'
+      path: '/api/auth-status'
+      fullPath: '/api/auth-status'
+      preLoaderRoute: typeof ApiAuthStatusRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/health': {
       id: '/api/health'
@@ -371,6 +391,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  ApiAuthStatusRoute: ApiAuthStatusRoute,
   ApiHealthRoute: ApiHealthRoute,
   ShareTokenRoute: ShareTokenRoute,
   ApiAiChatRoute: ApiAiChatRoute,

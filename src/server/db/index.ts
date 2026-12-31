@@ -161,6 +161,14 @@ function initializeSchema(sqlite: Database.Database): void {
       updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS user_favorites (
+      user_key TEXT NOT NULL REFERENCES user_profiles(user_key) ON DELETE CASCADE,
+      recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+      PRIMARY KEY (user_key, recipe_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_user_favorites_recipe_id ON user_favorites(recipe_id);
+
     CREATE VIRTUAL TABLE IF NOT EXISTS recipes_fts USING fts5(
       recipe_id UNINDEXED,
       title,

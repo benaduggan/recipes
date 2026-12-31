@@ -168,6 +168,7 @@ export interface RecipeSnapshot {
 }
 
 export interface UserProfile {
+  favoriteRecipeIds: string[]
   userKey: string
   displayName: string | null
   avoidAllergens: AllergenKey[]

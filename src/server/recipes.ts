@@ -14,6 +14,7 @@ import {
   appSettings,
   appFeedback,
   userProfiles,
+  userFavorites,
 } from './db/schema'
 import { searchRecipeIdsFts, syncRecipeFts } from './db/fts'
 import { deleteUploadFiles } from './media'
@@ -74,6 +75,7 @@ export function getUserProfile(userKey: string): UserProfile {
   if (!row) {
     return {
       userKey,
+      favoriteRecipeIds: [],
       displayName: null,
       avoidAllergens: [],
       dietaryNotes: null,
@@ -82,6 +84,8 @@ export function getUserProfile(userKey: string): UserProfile {
   }
   return {
     userKey: row.userKey,
+    favoriteRecipeIds: db.select({ id: userFavorites.recipeId }).from(userFavorites)
+      .where(eq(userFavorites.userKey, userKey)).all().map((favorite) => favorite.id),
     displayName: row.displayName,
     avoidAllergens: parseAllergensColumn(row.avoidAllergens),
     dietaryNotes: row.dietaryNotes,
@@ -122,6 +126,32 @@ export function upsertUserProfile(
     })
     .run()
 
+  return getUserProfile(userKey)
+}
+
+export function setRecipeFavorite(
+  userKey: string,
+  recipeId: string,
+  favorite: boolean,
+  displayName: string,
+): UserProfile {
+  const db = getDb()
+  db.transaction((tx) => {
+    const recipe = tx.select().from(recipes).where(eq(recipes.id, recipeId)).get()
+    if (!recipe || recipe.deletedAt) throw new Error('Recipe not found')
+    const rootId = recipe.parentRecipeId ?? recipe.id
+    if (favorite) {
+      tx.insert(userProfiles).values({ userKey, displayName, updatedAt: nowIso() })
+        .onConflictDoNothing().run()
+      tx.insert(userFavorites).values({ userKey, recipeId: rootId })
+        .onConflictDoNothing().run()
+    } else {
+      tx.delete(userFavorites).where(and(
+        eq(userFavorites.userKey, userKey),
+        eq(userFavorites.recipeId, rootId),
+      )).run()
+    }
+  })
   return getUserProfile(userKey)
 }
 
@@ -311,6 +341,11 @@ export function listRecipes(options?: {
         .filter((r) => !r.deletedAt)
     : db.select().from(recipes).where(isNull(recipes.deletedAt)).all()
 
+  const rankById = new Map(matchingIds?.map((id, rank) => [id, rank]))
+  if (matchingIds) {
+    recipeRows.sort((a, b) => rankById.get(a.id)! - rankById.get(b.id)!)
+  }
+
   if (options?.recipeType) {
     recipeRows = recipeRows.filter(
       (r) => normalizeRecipeType(r.recipeType) === options.recipeType,
@@ -362,12 +397,16 @@ export function listRecipes(options?: {
   const hasSearchOrTagFilter = Boolean(
     query || filterTags.length > 0 || excludedAllergens.size > 0,
   )
+  const rankByRoot = new Map<string, number>()
   const rootById = new Map<string, typeof recipes.$inferSelect>()
   const directlyMatchedRootIds = new Set<string>()
   const matchedRemixByRoot = new Map<string, { id: string; remixLabel: string }>()
   const missingParentIds = new Set<string>()
 
   for (const r of recipeRows) {
+    const rootId = r.parentRecipeId ?? r.id
+    const rank = rankById.get(r.id)
+    if (rank !== undefined && !rankByRoot.has(rootId)) rankByRoot.set(rootId, rank)
     if (!r.parentRecipeId) {
       rootById.set(r.id, r)
       directlyMatchedRootIds.add(r.id)
@@ -555,13 +594,8 @@ export function listRecipes(options?: {
 
   // Sort results
   const sort = options?.sort ?? 'recent'
-  if (query && matchingIds && !options?.sort) {
-    const rankByRoot = new Map<string, number>()
-    matchingIds.forEach((id, i) => {
-      const rootId = familyRootById.get(id) ?? id
-      if (!rankByRoot.has(rootId)) rankByRoot.set(rootId, i)
-    })
-    summaries.sort((a, b) => (rankByRoot.get(a.id) ?? 9999) - (rankByRoot.get(b.id) ?? 9999))
+  if (query && matchingIds) {
+    summaries.sort((a, b) => rankByRoot.get(a.id)! - rankByRoot.get(b.id)!)
   } else if (sort === 'alpha') {
     summaries.sort((a, b) => a.title.localeCompare(b.title))
   } else if (sort === 'cooked') {

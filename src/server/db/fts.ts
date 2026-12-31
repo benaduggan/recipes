@@ -5,16 +5,7 @@ import type Database from 'better-sqlite3'
  * Supports multi-word prefix search (e.g., "sour cr" -> `"sour"* "cr"*`).
  */
 export function buildFtsQuery(rawQuery: string): string | null {
-  const cleaned = rawQuery
-    .replace(/["'*^():\-+]/g, ' ')
-    .trim()
-  if (!cleaned) return null
-
-  const tokens = cleaned
-    .split(/\s+/)
-    .map((t) => t.trim())
-    .filter((t) => t.length > 0)
-    .slice(0, 12)
+  const tokens = (rawQuery.match(/[\p{L}\p{N}\p{M}]+/gu) ?? []).slice(0, 12)
 
   if (tokens.length === 0) return null
   return tokens.map((token) => `"${token}"*`).join(' ')
@@ -106,17 +97,35 @@ export function searchRecipeIdsFts(
   const ftsQuery = buildFtsQuery(rawQuery)
   if (!ftsQuery) return []
 
+  // Prefer matches covering every search term in the title before ranking wider content.
+  const titleMatches = new Set(
+    (sqlite.prepare('SELECT recipe_id FROM recipes_fts WHERE recipes_fts MATCH ?')
+      .all(`title : (${ftsQuery})`) as Array<{ recipe_id: string }>).map((r) => r.recipe_id),
+  )
+
   // recipes_fts has 6 columns: recipe_id (UNINDEXED), title, description, ingredients_text, steps_text, tags_text.
   // UNINDEXED columns still occupy a positional weight slot in SQLite FTS5 bm25().
   const rows = sqlite
     .prepare(
-      `SELECT recipe_id, bm25(recipes_fts, 0.0, 10.0, 3.0, 6.0, 2.0, 5.0) AS rank
+      `SELECT recipe_id, title, bm25(recipes_fts, 0.0, 12.0, 3.0, 6.0, 1.0, 5.0) AS rank
        FROM recipes_fts
        WHERE recipes_fts MATCH ?
-       ORDER BY rank ASC
-       LIMIT 200`,
+       ORDER BY rank ASC, recipe_id ASC`,
     )
-    .all(ftsQuery) as Array<{ recipe_id: string }>
+    .all(ftsQuery) as Array<{ recipe_id: string; title: string }>
 
-  return rows.map((r) => r.recipe_id)
+  const normalize = (value: string) =>
+    (value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
+  const normalizedQuery = normalize(rawQuery)
+  const priority = (row: typeof rows[number]) => {
+    const title = normalize(row.title)
+    if (title === normalizedQuery) return 0
+    if (titleMatches.has(row.recipe_id)) {
+      if (` ${title} `.includes(` ${normalizedQuery} `)) return 1
+      return 2
+    }
+    return 3
+  }
+  const scored = rows.map((row) => ({ id: row.recipe_id, priority: priority(row) }))
+  return scored.sort((a, b) => a.priority - b.priority).map((r) => r.id)
 }

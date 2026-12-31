@@ -6,7 +6,7 @@ import {
   setSavedDietaryProfile,
 } from '@/lib/identity'
 import type { AllergenKey, LivePageContext, UserProfile } from '@/lib/types'
-import { getHeaderIdentityFn, getUserProfileFn, updateUserProfileFn } from '@/server/fns'
+import { getHeaderIdentityFn, getUserProfileFn, setRecipeFavoriteFn, updateUserProfileFn } from '@/server/fns'
 
 interface AuthorPromptState {
   open: boolean
@@ -35,6 +35,9 @@ interface AppContextValue {
   converterOpen: boolean
   setConverterOpen: (open: boolean) => void
   userProfile: UserProfile
+  favoritesReady: boolean
+  favoritePending: boolean
+  setFavorite: (recipeId: string, favorite: boolean) => Promise<void>
   updateUserProfile: (input: {
     avoidAllergens: AllergenKey[]
     dietaryNotes: string | null
@@ -58,11 +61,18 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   const [converterOpen, setConverterOpenState] = useState(false)
   const [userProfile, setUserProfile] = useState<UserProfile>({
     userKey: '',
+    favoriteRecipeIds: [],
     displayName: null,
     avoidAllergens: [],
     dietaryNotes: null,
     updatedAt: null,
   })
+  const [profileAuthor, setProfileAuthor] = useState<string | null>(null)
+  const [favoritePending, setFavoritePending] = useState(false)
+  const favoritePendingRef = useRef(false)
+  const profileReadVersion = useRef(0)
+  const currentAuthorRef = useRef(authorName)
+  currentAuthorRef.current = authorName
   const [pendingSuePrompt, setPendingSuePrompt] = useState<string | null>(null)
   const pendingSuePromptRef = useRef<string | null>(null)
   const [identityResolved, setIdentityResolved] = useState(false)
@@ -146,30 +156,44 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     if (!identityResolved) return
     let active = true
-    getUserProfileFn({
-      data: {
-        fallbackName: !authManagedRef.current ? authorName || undefined : undefined,
-      },
-    })
-      .then((profile) => {
-        if (!active) return
-        if (profile.updatedAt !== null) {
-          setUserProfile(profile)
-          setSavedDietaryProfile({
-            avoidAllergens: profile.avoidAllergens,
-            dietaryNotes: profile.dietaryNotes,
-          })
-        } else {
-          setUserProfile((prev) => ({
-            ...prev,
-            userKey: profile.userKey,
-            displayName: profile.displayName ?? prev.displayName,
-          }))
-        }
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    const readVersion = profileReadVersion.current
+
+    const loadProfile = (attempt: number) => {
+      getUserProfileFn({
+        data: {
+          fallbackName: !authManagedRef.current ? authorName || undefined : undefined,
+        },
       })
-      .catch(() => {})
+        .then((profile) => {
+          if (!active || readVersion !== profileReadVersion.current) return
+          setProfileAuthor(authorName)
+          if (profile.updatedAt !== null) {
+            setUserProfile(profile)
+            setSavedDietaryProfile({
+              avoidAllergens: profile.avoidAllergens,
+              dietaryNotes: profile.dietaryNotes,
+            })
+          } else {
+            setUserProfile((prev) => ({
+              ...prev,
+              userKey: profile.userKey,
+              favoriteRecipeIds: profile.favoriteRecipeIds,
+              displayName: profile.displayName ?? prev.displayName,
+            }))
+          }
+        })
+        .catch(() => {
+          if (active && readVersion === profileReadVersion.current && attempt < 2) {
+            retryTimer = setTimeout(() => loadProfile(attempt + 1), 1500)
+          }
+        })
+    }
+
+    loadProfile(0)
     return () => {
       active = false
+      if (retryTimer) clearTimeout(retryTimer)
     }
   }, [identityResolved, authorName])
 
@@ -229,6 +253,34 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
     [authorName, openAuthorPrompt],
   )
 
+  const setFavorite = useCallback(async (recipeId: string, favorite: boolean) => {
+    if (favoritePendingRef.current || profileAuthor !== authorName) return
+    favoritePendingRef.current = true
+    setFavoritePending(true)
+    try {
+      const name = await ensureAuthorName('Choose your name to save favorites to your profile')
+      if (!name) return
+      const saved = await setRecipeFavoriteFn({
+        data: {
+          recipeId,
+          favorite,
+          fallbackName: !authManagedRef.current ? name : undefined,
+        },
+      })
+      if (currentAuthorRef.current === name) {
+        profileReadVersion.current++
+        setProfileAuthor(name)
+        setUserProfile((prev) => prev.userKey === saved.userKey ? {
+          ...prev,
+          favoriteRecipeIds: saved.favoriteRecipeIds,
+        } : saved)
+      }
+    } finally {
+      favoritePendingRef.current = false
+      setFavoritePending(false)
+    }
+  }, [authorName, ensureAuthorName, profileAuthor])
+
   const submitAuthorPrompt = useCallback(
     (name: string) => {
       const clean = name.trim()
@@ -266,6 +318,9 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
         converterOpen,
         setConverterOpen,
         userProfile,
+        favoritesReady: identityResolved && profileAuthor === authorName,
+        favoritePending,
+        setFavorite,
         updateUserProfile,
         pendingSuePrompt,
         openSueWithPrompt,

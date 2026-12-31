@@ -15,6 +15,7 @@ import {
   promotePhotoToHeroFn,
   softDeleteRecipeFn,
 } from '@/server/fns'
+import { FavoriteButton } from '@/components/FavoriteButton'
 import { RecipeCardView, type CookingState } from '@/components/RecipeCardView'
 import { CommentsSection } from '@/components/CommentsSection'
 import { ShareModal } from '@/components/ShareModal'
@@ -23,9 +24,11 @@ import { getAllergenShortLabel } from '@/lib/allergens'
 import { buildLiveRecipeContext } from '@/lib/chat-storage'
 import { computeRemixDiff } from '@/lib/remix-diff'
 import { cn } from '@/lib/utils'
+import { CookingSearchSchema, resolveCookingDefaults } from '@/lib/share-settings'
 
-const RecipeDetailSearchSchema = z.object({
+const RecipeDetailSearchSchema = CookingSearchSchema.extend({
   remix: z.string().optional().catch(undefined),
+  shared: z.boolean().optional().catch(undefined),
 })
 
 export const Route = createFileRoute('/_app/recipes/$recipeId')({
@@ -39,6 +42,7 @@ export const Route = createFileRoute('/_app/recipes/$recipeId')({
 
 function RecipeDetailPage() {
   const { bundle: initialBundle, settings } = Route.useLoaderData()
+  const cookingDefaults = Route.useSearch()
   const router = useRouter()
   const navigate = useNavigate()
   const { authorName, userProfile, openSueWithPrompt, setLivePageContext, setAiConfigured } =
@@ -46,14 +50,9 @@ function RecipeDetailPage() {
 
   const [bundle, setBundle] = useState(initialBundle)
   const [shareOpen, setShareOpen] = useState(false)
-  const [cookingState, setCookingState] = useState<CookingState>(() => ({
-    multiplier: 1,
-    measureMode: 'volume',
-    highAltitude:
-      initialBundle?.activeRecipe.recipeType === 'drink'
-        ? false
-        : settings.altitudeDefaultOn,
-  }))
+  const [cookingState, setCookingState] = useState<CookingState>(() =>
+    resolveCookingDefaults(initialBundle?.activeRecipe.recipeType ?? 'food', cookingDefaults, settings.altitudeDefaultOn),
+  )
 
   useEffect(() => {
     setBundle(initialBundle)
@@ -271,6 +270,8 @@ function RecipeDetailPage() {
         remixBanner={remixBanner}
         altitudeFt={settings.defaultAltitudeFt}
         defaultHighAltitudeOn={settings.altitudeDefaultOn}
+        cookingDefaults={cookingDefaults}
+        persistChecklist={!cookingDefaults.shared}
         viewerAvoidAllergens={userProfile.avoidAllergens}
         onAskSueAboutAllergens={(conflicts) => {
           const list = conflicts.map(getAllergenShortLabel).join(' and ')
@@ -282,6 +283,7 @@ function RecipeDetailPage() {
         onPromoteToHero={handlePromoteHero}
         headerActions={
           <>
+            <FavoriteButton recipeId={rootRecipe.id} showLabel />
             <Link
               to="/recipes/$recipeId/remix"
               params={{ recipeId: rootRecipe.id }}
@@ -344,26 +346,30 @@ function RecipeDetailPage() {
         onUpdated={reloadFamily}
       />
 
-      <ShareModal
-        open={shareOpen}
-        recipeId={activeRecipe.id}
-        recipeTitle={
-          isViewingRemix && activeRecipe.remixLabel
-            ? `${activeRecipe.title} (${activeRecipe.remixLabel})`
-            : activeRecipe.title
-        }
-        shareToken={activeRecipe.shareToken}
-        onClose={() => setShareOpen(false)}
-        onTokenChange={(token) =>
-          setBundle((prev) => {
-            if (!prev) return prev
-            const updatedActive = { ...prev.activeRecipe, shareToken: token }
-            const updatedRoot =
-              prev.rootRecipe.id === prev.activeRecipe.id ? updatedActive : prev.rootRecipe
-            return { ...prev, rootRecipe: updatedRoot, activeRecipe: updatedActive }
-          })
-        }
-      />
+      {shareOpen && (
+        <ShareModal
+          open={shareOpen}
+          cookingState={cookingState}
+          recipe={activeRecipe}
+          recipeId={activeRecipe.id}
+          recipeTitle={
+            isViewingRemix && activeRecipe.remixLabel
+              ? `${activeRecipe.title} (${activeRecipe.remixLabel})`
+              : activeRecipe.title
+          }
+          shareToken={activeRecipe.shareToken}
+          onClose={() => setShareOpen(false)}
+          onTokenChange={(token) =>
+            setBundle((prev) => {
+              if (!prev) return prev
+              const updatedActive = { ...prev.activeRecipe, shareToken: token }
+              const updatedRoot =
+                prev.rootRecipe.id === prev.activeRecipe.id ? updatedActive : prev.rootRecipe
+              return { ...prev, rootRecipe: updatedRoot, activeRecipe: updatedActive }
+            })
+          }
+        />
+      )}
     </div>
   )
 }

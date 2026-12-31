@@ -25,6 +25,7 @@ import {
   restoreRecipeRevision,
   revokeShareToken,
   softDeleteRecipe,
+  setRecipeFavorite,
   updateAppSettings,
   updateComment,
   updateFeedbackStatus,
@@ -83,6 +84,22 @@ export const updateUserProfileFn = createServerFn({ method: 'POST' })
       avoidAllergens: data.avoidAllergens,
       dietaryNotes: data.dietaryNotes ?? null,
     })
+  })
+
+export const setRecipeFavoriteFn = createServerFn({ method: 'POST' })
+  .validator(z.object({
+    recipeId: z.string().min(1),
+    favorite: z.boolean(),
+    fallbackName: z.string().trim().max(80).optional(),
+  }))
+  .handler(async ({ data }) => {
+    const headers = getRequestHeaders()
+    return setRecipeFavorite(
+      resolveUserKey(headers, data.fallbackName),
+      data.recipeId,
+      data.favorite,
+      resolveAuthorName(headers, data.fallbackName),
+    )
   })
 
 export const listRecipesFn = createServerFn({ method: 'GET' })
@@ -148,7 +165,12 @@ export const getPublicShareRecipeFn = createServerFn({ method: 'GET' })
       }
     }
     const settings = getAppSettings()
-    return { recipe, fallbackHeroPhoto, altitudeFt: settings.defaultAltitudeFt }
+    return {
+      recipe,
+      fallbackHeroPhoto,
+      altitudeFt: settings.defaultAltitudeFt,
+      isAuthenticated: Boolean(extractHeaderIdentity(getRequestHeaders()).name),
+    }
   })
 
 export const createRecipeFn = createServerFn({ method: 'POST' })

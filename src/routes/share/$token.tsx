@@ -1,6 +1,8 @@
-import React from 'react'
-import { createFileRoute } from '@tanstack/react-router'
+import React, { useEffect } from 'react'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 import { getPublicShareRecipeFn } from '@/server/fns'
+import { z } from 'zod'
+import { buildPrivateRecipePathFromShare, CookingSearchSchema } from '@/lib/share-settings'
 import { RecipeCardView } from '@/components/RecipeCardView'
 
 /**
@@ -12,9 +14,30 @@ import { RecipeCardView } from '@/components/RecipeCardView'
 export const Route = createFileRoute('/share/$token')({
   staleTime: Infinity,
   gcTime: Infinity,
-  loader: async ({ params }) => {
-    return getPublicShareRecipeFn({ data: { token: params.token } })
+  validateSearch: CookingSearchSchema.extend({
+    preview: z.boolean().optional().catch(undefined),
+  }),
+  loaderDeps: ({ search }) => search,
+  loader: async ({ params, deps }) => {
+    const data = await getPublicShareRecipeFn({ data: { token: params.token } })
+    if (data.recipe && data.isAuthenticated && !deps.preview) {
+      const { recipe } = data
+      throw redirect({
+        to: '/recipes/$recipeId',
+        params: { recipeId: recipe.parentRecipeId ?? recipe.id },
+        search: {
+          remix: recipe.parentRecipeId ? recipe.id : undefined,
+          shared: true,
+          multiplier: deps.multiplier,
+          measureMode: deps.measureMode,
+          highAltitude: deps.highAltitude,
+        },
+        headers: { 'Cache-Control': 'private, no-store' },
+      })
+    }
+    return data
   },
+  headers: () => ({ 'Cache-Control': 'private, no-store' }),
   head: ({ loaderData }) => ({
     meta: [
       {
@@ -31,6 +54,37 @@ export const Route = createFileRoute('/share/$token')({
 function PublicSharePage() {
   const { recipe, fallbackHeroPhoto, altitudeFt } = Route.useLoaderData()
   const { token } = Route.useParams()
+  const cookingDefaults = Route.useSearch()
+
+  useEffect(() => {
+    if (!recipe || cookingDefaults.preview) return
+    const controller = new AbortController()
+    fetch('/api/auth-status', {
+      method: 'GET',
+      redirect: 'manual',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (res.type === 'opaqueredirect' || !res.ok) return null
+        return res.json() as Promise<{ authenticated?: boolean }>
+      })
+      .then((data) => {
+        if (data?.authenticated) {
+          window.location.replace(buildPrivateRecipePathFromShare(recipe, cookingDefaults))
+        }
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [
+    recipe?.id,
+    recipe?.parentRecipeId,
+    cookingDefaults.preview,
+    cookingDefaults.multiplier,
+    cookingDefaults.measureMode,
+    cookingDefaults.highAltitude,
+  ])
 
   if (!recipe) {
     return (
@@ -54,6 +108,8 @@ function PublicSharePage() {
           recipe={recipe}
           fallbackHeroPhoto={fallbackHeroPhoto}
           altitudeFt={altitudeFt}
+          cookingDefaults={cookingDefaults}
+          persistChecklist={false}
           isPublicShare
           shareToken={token}
         />

@@ -33,6 +33,7 @@ import {
   restoreRecipeRevision,
   revokeShareToken,
   softDeleteRecipe,
+  setRecipeFavorite,
   updateAppSettings,
   updateRecipe,
   upsertUserProfile,
@@ -406,6 +407,17 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
     const ftsRanked = listRecipes({ q: 'cardamombuzz' })
     expect(ftsRanked[0]?.id).toBe(titleMatch.id)
     expect(ftsRanked[1]?.id).toBe(descMatch.id)
+    for (const sort of ['recent', 'alpha', 'cooked'] as const) {
+      expect(listRecipes({ q: 'cardamombuzz', sort }).map((r) => r.id))
+        .toEqual(ftsRanked.map((r) => r.id))
+    }
+    const exactMatch = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      title: 'Cardamombuzz',
+      authorName: 'Ben',
+    })
+    expect(listRecipes({ q: 'CARDAMOMBUZZ!', sort: 'alpha' })[0]?.id).toBe(exactMatch.id)
+    expect(listRecipes({ q: 'cardamombuzz sweet ro' })[0]?.id).toBe(titleMatch.id)
 
     // createComment ignores photoIds belonging to another recipe
     const foreignPhoto = addPhotoRecord({
@@ -525,4 +537,41 @@ describe('SQLite + Drizzle + FTS5 + Revisions + Share + Backup integration', () 
     expect(savedProfile.dietaryNotes).toBe('No cilantro')
     expect(getUserProfile(userKey).avoidAllergens).toEqual(['peanuts', 'dairy', 'chicken'])
   })
+
+  it('saves favorites independently for each profile and preserves dietary settings', async () => {
+    const recipe = createRecipe({ ...SAMPLE_CORN_CASSEROLE, title: 'Favorite Test' })
+    const remix = createRecipe({
+      ...SAMPLE_CORN_CASSEROLE,
+      title: recipe.title,
+      parentRecipeId: recipe.id,
+      remixLabel: 'Favorite Remix',
+    })
+    const first = 'email:favorite-one@example.com'
+    const second = 'email:favorite-two@example.com'
+    upsertUserProfile(first, {
+      displayName: 'One',
+      avoidAllergens: ['dairy'],
+      dietaryNotes: 'Keep this note',
+    })
+    expect(setRecipeFavorite(first, remix.id, true, 'One').favoriteRecipeIds).toEqual([recipe.id])
+    expect(setRecipeFavorite(first, recipe.id, true, 'One').favoriteRecipeIds).toEqual([recipe.id])
+    expect(getUserProfile(first).dietaryNotes).toBe('Keep this note')
+    expect(getUserProfile(second).favoriteRecipeIds).toEqual([])
+    expect(setRecipeFavorite(second, recipe.id, true, 'Two').favoriteRecipeIds).toEqual([recipe.id])
+    expect(upsertUserProfile(first, { avoidAllergens: ['eggs'] }).favoriteRecipeIds).toEqual([recipe.id])
+
+    closeDbForTests()
+    expect(getUserProfile(first).favoriteRecipeIds).toEqual([recipe.id])
+    expect(setRecipeFavorite(first, recipe.id, false, 'One').favoriteRecipeIds).toEqual([])
+    expect(getUserProfile(second).favoriteRecipeIds).toEqual([recipe.id])
+
+    softDeleteRecipe(remix.id)
+    softDeleteRecipe(recipe.id)
+    expect(listRecipes().some((row) => row.id === recipe.id)).toBe(false)
+    restoreDeletedRecipe(recipe.id)
+    expect(getUserProfile(second).favoriteRecipeIds).toEqual([recipe.id])
+    await permanentlyDeleteRecipe(recipe.id)
+    expect(getUserProfile(second).favoriteRecipeIds).toEqual([])
+  })
+
 })

@@ -4,6 +4,7 @@ import {
   Check,
   Clock,
   GitFork,
+  Heart,
   Loader2,
   Martini,
   MessageSquare,
@@ -28,6 +29,7 @@ import {
 import type { AllergenKey, RecipeSummary, RecipeType, Tag } from '@/lib/types'
 import { formatCompactYield } from '@/lib/scaling'
 import { cn, formatTotalTime } from '@/lib/utils'
+import { FavoriteButton } from '@/components/FavoriteButton'
 import { useAppContext } from '@/components/AppContext'
 import { IngredientsPeekPopover } from '@/components/IngredientsPeekPopover'
 import { RecipeHeroImage } from '@/components/RecipeHeroImage'
@@ -73,7 +75,7 @@ export const Route = createFileRoute('/_app/')({
 function HomePage() {
   const initialData = Route.useLoaderData()
   const searchParams = Route.useSearch()
-  const { userProfile, setLivePageContext, setAiConfigured } = useAppContext()
+  const { userProfile, favoritesReady, setLivePageContext, setAiConfigured } = useAppContext()
 
   const [query, setQuery] = useState(searchParams.q ?? '')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(searchParams.type ?? 'all')
@@ -85,9 +87,14 @@ function HomePage() {
   )
   const [showAllTags, setShowAllTags] = useState(false)
   const [sort, setSort] = useState<RecipeSort>(searchParams.sort ?? 'recent')
-  const [recipes, setRecipes] = useState<RecipeSummary[]>(initialData.recipes)
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [allRecipes, setRecipes] = useState<RecipeSummary[]>(initialData.recipes)
   const [allTags, setAllTags] = useState<Tag[]>(initialData.allTags)
   const [loading, setLoading] = useState(false)
+  const loadingFavorites = favoritesOnly && !favoritesReady
+  const recipes = favoritesOnly
+    ? allRecipes.filter((recipe) => favoritesReady && userProfile.favoriteRecipeIds.includes(recipe.id))
+    : allRecipes
 
   useEffect(() => {
     setRecipes(initialData.recipes)
@@ -139,7 +146,7 @@ function HomePage() {
             tags: selectedTags.length > 0 ? selectedTags : undefined,
             recipeType: typeFilter === 'all' ? undefined : typeFilter,
             excludeAllergens: excludedAllergens.length > 0 ? excludedAllergens : undefined,
-            sort,
+            sort: query.trim() ? undefined : sort,
           },
         })
         if (reqId !== searchReqIdRef.current) return
@@ -201,7 +208,7 @@ function HomePage() {
     query.trim() ||
       selectedTags.length > 0 ||
       typeFilter !== 'all' ||
-      excludedAllergens.length > 0,
+      excludedAllergens.length > 0 || favoritesOnly,
   )
 
   const searchPlaceholder =
@@ -258,29 +265,50 @@ function HomePage() {
               ))}
             </div>
 
+            <button
+              type="button"
+              aria-pressed={favoritesOnly}
+              aria-label="Favorites"
+              title="Favorites"
+              disabled={!favoritesReady}
+              onClick={() => setFavoritesOnly((prev) => !prev)}
+              className={cn(
+                'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition disabled:opacity-50',
+                favoritesOnly ? 'border-rust bg-rust-soft text-rust' : 'border-border-warm bg-cream/70 text-espresso-soft hover:border-rust/40',
+              )}
+            >
+              <Heart className={cn('h-4 w-4', favoritesOnly && 'fill-current')} />
+            </button>
+
             {/* Sort selector */}
-            <div className="flex items-center gap-1 rounded-full border border-border-warm bg-cream/70 p-1">
-              {(
-                [
-                  ['recent', 'Recent'],
-                  ['alpha', 'A–Z'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setSort(key)}
-                  className={cn(
-                    'rounded-full px-3 py-1 text-xs font-semibold transition',
-                    sort === key
-                      ? 'bg-espresso text-paper'
-                      : 'text-espresso-soft hover:text-espresso',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            {query.trim() ? (
+              <span className="rounded-full bg-cream/70 px-3 py-1.5 text-xs font-semibold text-espresso-muted">
+                Best match
+              </span>
+            ) : (
+              <div className="flex items-center gap-1 rounded-full border border-border-warm bg-cream/70 p-1">
+                {(
+                  [
+                    ['recent', 'Recent'],
+                    ['alpha', 'A–Z'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setSort(key)}
+                    className={cn(
+                      'rounded-full px-3 py-1 text-xs font-semibold transition',
+                      sort === key
+                        ? 'bg-espresso text-paper'
+                        : 'text-espresso-soft hover:text-espresso',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Opt-in Allergen / Dietary Filter Popover */}
             <Popover>
@@ -485,9 +513,9 @@ function HomePage() {
       {/* Results Header */}
       <div className="flex items-center justify-between px-1 text-xs font-medium text-espresso-muted">
         <span>
-          {loading ? (
+          {loading || loadingFavorites ? (
             <span className="inline-flex items-center gap-1.5">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Searching…
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> {loadingFavorites ? 'Loading favorites…' : 'Searching…'}
             </span>
           ) : (
             `${recipes.length} ${recipes.length === 1 ? 'recipe' : 'recipes'}${hasFilters ? ' matching' : ''}`
@@ -496,15 +524,20 @@ function HomePage() {
       </div>
 
       {/* Empty States */}
-      {recipes.length === 0 ? (
+      {loadingFavorites ? (
+        <section className="recipe-paper rounded-3xl px-6 py-12 text-center">
+          <Loader2 className="mx-auto h-6 w-6 animate-spin text-rust" />
+          <p className="mt-3 text-sm text-espresso-muted">Loading your favorites…</p>
+        </section>
+      ) : recipes.length === 0 ? (
         <section className="recipe-paper rounded-3xl px-6 py-12 text-center">
           {hasFilters ? (
             <>
               <h2 className="font-display text-2xl font-semibold text-espresso">
-                No matching recipes
+                {favoritesOnly && !query.trim() && selectedTags.length === 0 && excludedAllergens.length === 0 && typeFilter === 'all' ? 'No favorites yet' : 'No matching recipes'}
               </h2>
               <p className="mt-2 text-sm text-espresso-muted">
-                Try a different ingredient or clear your active tag filters.
+                {favoritesOnly ? 'Save recipes using the heart button, or clear your filters to see more recipes.' : 'Try a different ingredient or clear your active tag filters.'}
               </p>
               <button
                 type="button"
@@ -513,6 +546,7 @@ function HomePage() {
                   setSelectedTags([])
                   setExcludedAllergens([])
                   setTypeFilter('all')
+                  setFavoritesOnly(false)
                 }}
                 className="mt-5 rounded-xl bg-espresso px-5 py-2.5 text-sm font-semibold text-paper hover:bg-rust"
               >
@@ -710,9 +744,14 @@ function HomePage() {
                       )}
                     </div>
 
-                    {recipe.tags.length > 0 && (
-                      <CardTagList recipeTitle={recipe.title} tags={recipe.tags} maxLines={1} />
-                    )}
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        {recipe.tags.length > 0 && (
+                          <CardTagList recipeTitle={recipe.title} tags={recipe.tags} maxLines={1} />
+                        )}
+                      </div>
+                      <FavoriteButton recipeId={recipe.id} />
+                    </div>
                   </div>
                 </div>
               </article>

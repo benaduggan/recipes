@@ -15,6 +15,7 @@ import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTrashRouteImport } from './routes/_app/trash'
 import { Route as ApiAuthStatusRouteImport } from './routes/api/auth-status'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiMcpRouteImport } from './routes/api/mcp'
 import { Route as ShareTokenRouteImport } from './routes/share/$token'
 import { Route as AppRecipesRecipeIdRouteImport } from './routes/_app/recipes/$recipeId'
 import { Route as AppRecipesImportRouteImport } from './routes/_app/recipes/import'
@@ -54,6 +55,11 @@ const ApiAuthStatusRoute = ApiAuthStatusRouteImport.update({
 const ApiHealthRoute = ApiHealthRouteImport.update({
   id: '/api/health',
   path: '/api/health',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMcpRoute = ApiMcpRouteImport.update({
+  id: '/api/mcp',
+  path: '/api/mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ShareTokenRoute = ShareTokenRouteImport.update({
@@ -120,6 +126,7 @@ export interface FileRoutesByFullPath {
   '/trash': typeof AppTrashRoute
   '/api/auth-status': typeof ApiAuthStatusRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/share/$token': typeof ShareTokenRoute
   '/recipes/$recipeId': typeof AppRecipesRecipeIdRoute
   '/recipes/import': typeof AppRecipesImportRoute
@@ -137,6 +144,7 @@ export interface FileRoutesByTo {
   '/trash': typeof AppTrashRoute
   '/api/auth-status': typeof ApiAuthStatusRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/share/$token': typeof ShareTokenRoute
   '/': typeof AppIndexRoute
   '/recipes/$recipeId': typeof AppRecipesRecipeIdRoute
@@ -157,6 +165,7 @@ export interface FileRoutesById {
   '/_app/trash': typeof AppTrashRoute
   '/api/auth-status': typeof ApiAuthStatusRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/mcp': typeof ApiMcpRoute
   '/share/$token': typeof ShareTokenRoute
   '/_app/': typeof AppIndexRoute
   '/_app/recipes/$recipeId': typeof AppRecipesRecipeIdRoute
@@ -178,6 +187,7 @@ export interface FileRouteTypes {
     | '/trash'
     | '/api/auth-status'
     | '/api/health'
+    | '/api/mcp'
     | '/share/$token'
     | '/recipes/$recipeId'
     | '/recipes/import'
@@ -195,6 +205,7 @@ export interface FileRouteTypes {
     | '/trash'
     | '/api/auth-status'
     | '/api/health'
+    | '/api/mcp'
     | '/share/$token'
     | '/'
     | '/recipes/$recipeId'
@@ -214,6 +225,7 @@ export interface FileRouteTypes {
     | '/_app/trash'
     | '/api/auth-status'
     | '/api/health'
+    | '/api/mcp'
     | '/share/$token'
     | '/_app/'
     | '/_app/recipes/$recipeId'
@@ -232,6 +244,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   ApiAuthStatusRoute: typeof ApiAuthStatusRoute
   ApiHealthRoute: typeof ApiHealthRoute
+  ApiMcpRoute: typeof ApiMcpRoute
   ShareTokenRoute: typeof ShareTokenRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
   ApiUploadsSplatRoute: typeof ApiUploadsSplatRoute
@@ -281,6 +294,13 @@ declare module '@tanstack/react-router' {
       path: '/api/health'
       fullPath: '/api/health'
       preLoaderRoute: typeof ApiHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp': {
+      id: '/api/mcp'
+      path: '/api/mcp'
+      fullPath: '/api/mcp'
+      preLoaderRoute: typeof ApiMcpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/share/$token': {
@@ -393,6 +413,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   ApiAuthStatusRoute: ApiAuthStatusRoute,
   ApiHealthRoute: ApiHealthRoute,
+  ApiMcpRoute: ApiMcpRoute,
   ShareTokenRoute: ShareTokenRoute,
   ApiAiChatRoute: ApiAiChatRoute,
   ApiUploadsSplatRoute: ApiUploadsSplatRoute,

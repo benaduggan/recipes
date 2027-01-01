@@ -37,3 +37,7 @@ export function getOpenRouterBaseUrl(): string | undefined {
 export function getPublicBaseUrl(): string {
   return (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '')
 }
+
+export function getMcpApiKey(): string {
+  return (process.env.MCP_API_KEY || '').trim()
+}

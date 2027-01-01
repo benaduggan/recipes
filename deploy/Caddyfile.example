@@ -23,6 +23,15 @@ recipes.example.com {
 		reverse_proxy 127.0.0.1:3000
 	}
 
+	# Optional: expose Streamable HTTP MCP endpoint (/api/mcp) using app-level Bearer auth (MCP_API_KEY)
+	# so external MCP clients don't hit interactive browser login redirects.
+	# @mcp {
+	# 	path /api/mcp
+	# }
+	# handle @mcp {
+	# 	reverse_proxy 127.0.0.1:3000
+	# }
+
 	handle {
 		# Option A: caddy-security / forward_auth (Authelia, Authentik, OAuth2 Proxy)
 		# Forwarded claim headers (X-Token-User-Name / Remote-Name / X-Forwarded-User)

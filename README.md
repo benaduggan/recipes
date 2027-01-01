@@ -70,6 +70,7 @@ All configuration is passed via environment variables (copy [`.env.example`](./.
 | `OPENROUTER_API_KEY` | *(optional)* | Enables **Ask Sue** (chat, tools, remix proposals, auto titles), **Import with AI**, **Estimate Weights**, and **Suggest High-Altitude**. App works cleanly without it. |
 | `AI_MODEL` | `openai/gpt-6-luna` | OpenRouter model ID used for chat and structured extraction |
 | `OPENROUTER_BASE_URL` | *(optional)* | Override API base URL (e.g. to point at a self-hosted LiteLLM proxy) |
+| `MCP_API_KEY` | *(optional)* | Enables the Streamable HTTP MCP server at `POST /api/mcp` authenticated via `Authorization: Bearer <MCP_API_KEY>` (optional `X-MCP-User` header sets author/dietary profile) |
 
 See **[docs/configuration.md](./docs/configuration.md)** for reverse-proxy identity headers, AI/LiteLLM setup, and backup/restore instructions.
 

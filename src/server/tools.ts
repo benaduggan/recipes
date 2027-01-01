@@ -2,8 +2,21 @@ import { z } from 'zod'
 import { lookupAllergenSwaps } from '@/lib/allergens'
 import { convertKitchenMeasurement } from '@/lib/converter'
 import { formatIngredientForDisplay } from '@/lib/density'
-import { AllergenKeySchema, type AllergenKey, type LivePageContext } from '@/lib/types'
-import { createFeedback, getRecipeFamilyBundle, listRecipes } from './recipes'
+import {
+  AllergenKeySchema,
+  type AllergenKey,
+  type LivePageContext,
+  type RecipeInput,
+} from '@/lib/types'
+import {
+  createComment,
+  createFeedback,
+  createRecipe,
+  getRecipeById,
+  getRecipeFamilyBundle,
+  listRecipes,
+  updateRecipe,
+} from './recipes'
 
 export interface SharedToolContext {
   authorName: string
@@ -372,5 +385,546 @@ export const SHARED_KITCHEN_TOOLS = {
       args: z.infer<typeof SubmitFeedbackInputSchema>,
       ctx: SharedToolContext,
     ) => executeSubmitFeedback(args, ctx),
+  },
+} as const
+
+export const McpIngredientInputSchema = z.object({
+  sectionHeader: z
+    .string()
+    .trim()
+    .nullable()
+    .optional()
+    .describe('Optional group header like "For the Sauce"'),
+  quantity: z
+    .number()
+    .positive()
+    .nullable()
+    .optional()
+    .describe('Numeric 1x base amount; omit/null for "to taste" or "pinch"'),
+  quantityMax: z
+    .number()
+    .positive()
+    .nullable()
+    .optional()
+    .describe('Upper bound for ranges like 1-2 cups'),
+  unit: z
+    .string()
+    .trim()
+    .nullable()
+    .optional()
+    .describe('Normalized unit like "cup", "tbsp", "tsp", "fl oz", "oz", "g", "can"'),
+  weightGrams: z
+    .number()
+    .positive()
+    .nullable()
+    .optional()
+    .describe('Optional 1x base weight in grams'),
+  name: z.string().trim().min(1).describe('Ingredient name without quantity or prep note'),
+  note: z
+    .string()
+    .trim()
+    .nullable()
+    .optional()
+    .describe('Preparation note like "melted", "drained", "finely chopped"'),
+  badge: z.string().trim().nullable().optional().describe('Optional short callout badge'),
+  altitudeNote: z
+    .string()
+    .trim()
+    .nullable()
+    .optional()
+    .describe('Optional inline high-altitude adjustment for this ingredient'),
+})
+
+export const McpStepInputSchema = z.object({
+  sectionHeader: z.string().trim().nullable().optional().describe('Optional section heading'),
+  body: z.string().trim().min(1).describe('Clear cooking or mixing instruction step'),
+})
+
+export const CreateRecipeInputSchema = z.object({
+  title: z.string().trim().min(1).max(200).describe('Recipe title'),
+  recipeType: z
+    .enum(['food', 'drink'])
+    .optional()
+    .default('food')
+    .describe('Use "drink" for cocktails, mocktails, smoothies, or beverages; otherwise "food"'),
+  description: z.string().trim().nullable().optional().describe('Short 1-2 sentence summary'),
+  notes: z
+    .string()
+    .trim()
+    .max(4000)
+    .nullable()
+    .optional()
+    .describe('Optional tips, variations, or serving suggestions'),
+  servings: z.number().positive().max(1000).optional().default(4).describe('Base 1x yield number'),
+  servingsUnit: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .optional()
+    .default('servings')
+    .describe('Yield unit, e.g. "servings", "cocktail", "cookies"'),
+  prepTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
+  cookTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
+  ovenTempF: z.number().int().min(50).max(1200).nullable().optional(),
+  panSize: z
+    .string()
+    .trim()
+    .max(160)
+    .nullable()
+    .optional()
+    .describe('Pan/cookware size or drink glassware/tools'),
+  scalingNotes: z.string().trim().max(1000).nullable().optional(),
+  altitudeEnabled: z.boolean().optional().default(false),
+  altitudeTempF: z.number().int().min(50).max(1200).nullable().optional(),
+  altitudeCookTimeNote: z.string().trim().max(300).nullable().optional(),
+  altitudeNotes: z.string().trim().max(2000).nullable().optional(),
+  sourceUrl: z.string().trim().max(2000).nullable().optional(),
+  ingredients: z.array(McpIngredientInputSchema).default([]),
+  steps: z.array(McpStepInputSchema).default([]),
+  tags: z
+    .array(z.string().trim().min(1).max(60))
+    .optional()
+    .default([])
+    .describe('Lowercase hyphenated tags'),
+  allergens: z
+    .array(AllergenKeySchema)
+    .optional()
+    .default([])
+    .describe('Canonical allergen keys present in the recipe'),
+  allergensReviewed: z.boolean().optional(),
+})
+
+export const CreateRemixInputSchema = z.object({
+  parentRecipeId: z
+    .string()
+    .trim()
+    .min(1)
+    .describe('ID of the original recipe (or sibling remix) to attach this remix tab to'),
+  remixLabel: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .describe('Short tab name for the remix, e.g. "Brown Butter" or "Dairy-Free"'),
+  remixNote: z
+    .string()
+    .trim()
+    .min(1)
+    .max(1000)
+    .describe('1-2 sentence explanation of what makes this remix different'),
+  title: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Optional recipe title override (defaults to parent title)'),
+  description: z.string().trim().nullable().optional(),
+  notes: z.string().trim().max(4000).nullable().optional(),
+  servings: z.number().positive().max(1000).optional(),
+  servingsUnit: z.string().trim().min(1).max(60).optional(),
+  prepTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
+  cookTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
+  ovenTempF: z.number().int().min(50).max(1200).nullable().optional(),
+  panSize: z.string().trim().max(160).nullable().optional(),
+  scalingNotes: z.string().trim().max(1000).nullable().optional(),
+  altitudeEnabled: z.boolean().optional(),
+  altitudeTempF: z.number().int().min(50).max(1200).nullable().optional(),
+  altitudeCookTimeNote: z.string().trim().max(300).nullable().optional(),
+  altitudeNotes: z.string().trim().max(2000).nullable().optional(),
+  ingredients: z
+    .array(McpIngredientInputSchema)
+    .optional()
+    .describe('Complete 1x base ingredient list for this remix (defaults to parent ingredients)'),
+  steps: z
+    .array(McpStepInputSchema)
+    .optional()
+    .describe('Complete instruction steps for this remix (defaults to parent steps)'),
+  tags: z.array(z.string().trim().min(1).max(60)).optional(),
+  allergens: z.array(AllergenKeySchema).optional(),
+  allergensReviewed: z.boolean().optional(),
+})
+
+export const UpdateRecipeInputSchema = z.object({
+  recipeId: z.string().trim().min(1).describe('ID of the recipe or remix to update in place'),
+  changeSummary: z
+    .string()
+    .trim()
+    .max(300)
+    .optional()
+    .describe('Short summary of what is being updated (shown to the user when approving)'),
+  title: z.string().trim().min(1).max(200).optional(),
+  recipeType: z.enum(['food', 'drink']).optional(),
+  remixLabel: z.string().trim().max(80).nullable().optional(),
+  remixNote: z.string().trim().max(1000).nullable().optional(),
+  description: z.string().trim().nullable().optional(),
+  notes: z.string().trim().max(4000).nullable().optional(),
+  servings: z.number().positive().max(1000).optional(),
+  servingsUnit: z.string().trim().min(1).max(60).optional(),
+  prepTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
+  cookTimeMin: z.number().int().min(0).max(10000).nullable().optional(),
+  ovenTempF: z.number().int().min(50).max(1200).nullable().optional(),
+  panSize: z.string().trim().max(160).nullable().optional(),
+  scalingNotes: z.string().trim().max(1000).nullable().optional(),
+  altitudeEnabled: z.boolean().optional(),
+  altitudeTempF: z.number().int().min(50).max(1200).nullable().optional(),
+  altitudeCookTimeNote: z.string().trim().max(300).nullable().optional(),
+  altitudeNotes: z.string().trim().max(2000).nullable().optional(),
+  sourceUrl: z.string().trim().max(2000).nullable().optional(),
+  ingredients: z
+    .array(McpIngredientInputSchema)
+    .optional()
+    .describe('Complete replacement 1x ingredient list (omit to keep existing ingredients)'),
+  steps: z
+    .array(McpStepInputSchema)
+    .optional()
+    .describe('Complete replacement instruction steps (omit to keep existing steps)'),
+  tags: z.array(z.string().trim().min(1).max(60)).optional(),
+  allergens: z.array(AllergenKeySchema).optional(),
+  allergensReviewed: z.boolean().optional(),
+})
+
+export const AddCommentInputSchema = z.object({
+  recipeId: z.string().trim().min(1).describe('ID of the recipe (or remix) to comment on'),
+  body: z
+    .string()
+    .trim()
+    .min(1)
+    .max(4000)
+    .describe('Cooking note, tweak, or "I Made This" comment'),
+})
+
+function mapMcpIngredients(
+  rows: Array<z.infer<typeof McpIngredientInputSchema>>,
+): RecipeInput['ingredients'] {
+  return rows.map((ing, idx) => ({
+    sortOrder: idx,
+    sectionHeader: ing.sectionHeader ?? null,
+    quantity: ing.quantity ?? null,
+    quantityMax: ing.quantityMax ?? null,
+    unit: ing.unit ?? null,
+    weightGrams: ing.weightGrams ?? null,
+    weightIsEstimated: false,
+    name: ing.name,
+    note: ing.note ?? null,
+    badge: ing.badge ?? null,
+    altitudeNote: ing.altitudeNote ?? null,
+  }))
+}
+
+function mapMcpSteps(rows: Array<z.infer<typeof McpStepInputSchema>>): RecipeInput['steps'] {
+  return rows.map((step, idx) => ({
+    sortOrder: idx,
+    sectionHeader: step.sectionHeader ?? null,
+    body: step.body,
+  }))
+}
+
+export function executeCreateRecipe(
+  args: z.infer<typeof CreateRecipeInputSchema>,
+  ctx: SharedToolContext,
+) {
+  const created = createRecipe({
+    parentRecipeId: null,
+    remixLabel: null,
+    remixNote: null,
+    recipeType: args.recipeType,
+    title: args.title,
+    description: args.description ?? null,
+    notes: args.notes ?? null,
+    servings: args.servings,
+    servingsUnit: args.servingsUnit,
+    prepTimeMin: args.prepTimeMin ?? null,
+    cookTimeMin: args.cookTimeMin ?? null,
+    ovenTempF: args.ovenTempF ?? null,
+    panSize: args.panSize ?? null,
+    scalingNotes: args.scalingNotes ?? null,
+    altitudeEnabled: args.altitudeEnabled,
+    altitudeTempF: args.altitudeTempF ?? null,
+    altitudeCookTimeNote: args.altitudeCookTimeNote ?? null,
+    altitudeNotes: args.altitudeNotes ?? null,
+    heroPhotoId: null,
+    sourceUrl: args.sourceUrl ?? null,
+    authorName: ctx.authorName,
+    ingredients: mapMcpIngredients(args.ingredients),
+    steps: mapMcpSteps(args.steps),
+    tags: args.tags,
+    allergens: args.allergens,
+    allergensReviewed: args.allergensReviewed,
+  })
+
+  return {
+    ok: true as const,
+    id: created.id,
+    url: `/recipes/${created.id}`,
+    title: created.title,
+    recipeType: created.recipeType,
+    createdBy: created.createdBy,
+    ingredientCount: created.ingredients.length,
+    stepCount: created.steps.length,
+    tags: created.tags.map((t) => t.name),
+    allergens: created.allergens,
+  }
+}
+
+export function executeCreateRemix(
+  args: z.infer<typeof CreateRemixInputSchema>,
+  ctx: SharedToolContext,
+) {
+  const parent = getRecipeById(args.parentRecipeId)
+  if (!parent || parent.deletedAt) {
+    return {
+      ok: false as const,
+      error: `Parent recipe "${args.parentRecipeId}" was not found.`,
+    }
+  }
+
+  const created = createRecipe({
+    parentRecipeId: parent.id,
+    remixLabel: args.remixLabel,
+    remixNote: args.remixNote,
+    recipeType: parent.recipeType,
+    title: args.title ?? parent.title,
+    description: args.description !== undefined ? args.description : parent.description,
+    notes: args.notes !== undefined ? args.notes : parent.notes,
+    servings: args.servings ?? parent.servings,
+    servingsUnit: args.servingsUnit ?? parent.servingsUnit,
+    prepTimeMin: args.prepTimeMin !== undefined ? args.prepTimeMin : parent.prepTimeMin,
+    cookTimeMin: args.cookTimeMin !== undefined ? args.cookTimeMin : parent.cookTimeMin,
+    ovenTempF: args.ovenTempF !== undefined ? args.ovenTempF : parent.ovenTempF,
+    panSize: args.panSize !== undefined ? args.panSize : parent.panSize,
+    scalingNotes: args.scalingNotes !== undefined ? args.scalingNotes : parent.scalingNotes,
+    altitudeEnabled: args.altitudeEnabled ?? parent.altitudeEnabled,
+    altitudeTempF: args.altitudeTempF !== undefined ? args.altitudeTempF : parent.altitudeTempF,
+    altitudeCookTimeNote:
+      args.altitudeCookTimeNote !== undefined
+        ? args.altitudeCookTimeNote
+        : parent.altitudeCookTimeNote,
+    altitudeNotes: args.altitudeNotes !== undefined ? args.altitudeNotes : parent.altitudeNotes,
+    heroPhotoId: null,
+    sourceUrl: parent.sourceUrl,
+    authorName: ctx.authorName,
+    ingredients:
+      args.ingredients !== undefined
+        ? mapMcpIngredients(args.ingredients)
+        : parent.ingredients.map((ing, idx) => ({
+            sortOrder: idx,
+            sectionHeader: ing.sectionHeader,
+            quantity: ing.quantity,
+            quantityMax: ing.quantityMax,
+            unit: ing.unit,
+            weightGrams: ing.weightGrams,
+            weightIsEstimated: ing.weightIsEstimated,
+            name: ing.name,
+            note: ing.note,
+            badge: ing.badge,
+            altitudeNote: ing.altitudeNote,
+          })),
+    steps:
+      args.steps !== undefined
+        ? mapMcpSteps(args.steps)
+        : parent.steps.map((step, idx) => ({
+            sortOrder: idx,
+            sectionHeader: step.sectionHeader,
+            body: step.body,
+          })),
+    tags: args.tags ?? parent.tags.map((t) => t.name),
+    allergens: args.allergens ?? parent.allergens,
+    allergensReviewed: args.allergensReviewed,
+  })
+
+  const rootRecipeId = created.parentRecipeId ?? parent.id
+  return {
+    ok: true as const,
+    id: created.id,
+    rootRecipeId,
+    url: `/recipes/${rootRecipeId}?remix=${created.id}`,
+    title: created.title,
+    remixLabel: created.remixLabel,
+    remixNote: created.remixNote,
+    createdBy: created.createdBy,
+    ingredientCount: created.ingredients.length,
+    stepCount: created.steps.length,
+    tags: created.tags.map((t) => t.name),
+    allergens: created.allergens,
+  }
+}
+
+export function executeUpdateRecipe(
+  args: z.infer<typeof UpdateRecipeInputSchema>,
+  ctx: SharedToolContext,
+) {
+  const prior = getRecipeById(args.recipeId)
+  if (!prior || prior.deletedAt) {
+    return {
+      ok: false as const,
+      error: `Recipe "${args.recipeId}" was not found.`,
+    }
+  }
+
+  const changedFields = Object.entries(args)
+    .filter(([key, val]) => key !== 'recipeId' && key !== 'changeSummary' && val !== undefined)
+    .map(([key]) => key)
+
+  const updated = updateRecipe(prior.id, {
+    parentRecipeId: prior.parentRecipeId,
+    remixLabel: args.remixLabel !== undefined ? args.remixLabel : prior.remixLabel,
+    remixNote: args.remixNote !== undefined ? args.remixNote : prior.remixNote,
+    recipeType: args.recipeType ?? prior.recipeType,
+    title: args.title ?? prior.title,
+    description: args.description !== undefined ? args.description : prior.description,
+    notes: args.notes !== undefined ? args.notes : prior.notes,
+    servings: args.servings ?? prior.servings,
+    servingsUnit: args.servingsUnit ?? prior.servingsUnit,
+    prepTimeMin: args.prepTimeMin !== undefined ? args.prepTimeMin : prior.prepTimeMin,
+    cookTimeMin: args.cookTimeMin !== undefined ? args.cookTimeMin : prior.cookTimeMin,
+    ovenTempF: args.ovenTempF !== undefined ? args.ovenTempF : prior.ovenTempF,
+    panSize: args.panSize !== undefined ? args.panSize : prior.panSize,
+    scalingNotes: args.scalingNotes !== undefined ? args.scalingNotes : prior.scalingNotes,
+    altitudeEnabled: args.altitudeEnabled ?? prior.altitudeEnabled,
+    altitudeTempF: args.altitudeTempF !== undefined ? args.altitudeTempF : prior.altitudeTempF,
+    altitudeCookTimeNote:
+      args.altitudeCookTimeNote !== undefined
+        ? args.altitudeCookTimeNote
+        : prior.altitudeCookTimeNote,
+    altitudeNotes: args.altitudeNotes !== undefined ? args.altitudeNotes : prior.altitudeNotes,
+    heroPhotoId: prior.heroPhotoId,
+    sourceUrl: args.sourceUrl !== undefined ? args.sourceUrl : prior.sourceUrl,
+    authorName: ctx.authorName,
+    ingredients:
+      args.ingredients !== undefined
+        ? mapMcpIngredients(args.ingredients)
+        : prior.ingredients.map((ing, idx) => ({
+            sortOrder: idx,
+            sectionHeader: ing.sectionHeader,
+            quantity: ing.quantity,
+            quantityMax: ing.quantityMax,
+            unit: ing.unit,
+            weightGrams: ing.weightGrams,
+            weightIsEstimated: ing.weightIsEstimated,
+            name: ing.name,
+            note: ing.note,
+            badge: ing.badge,
+            altitudeNote: ing.altitudeNote,
+          })),
+    steps:
+      args.steps !== undefined
+        ? mapMcpSteps(args.steps)
+        : prior.steps.map((step, idx) => ({
+            sortOrder: idx,
+            sectionHeader: step.sectionHeader,
+            body: step.body,
+          })),
+    tags: args.tags ?? prior.tags.map((t) => t.name),
+    allergens: args.allergens ?? prior.allergens,
+    allergensReviewed: args.allergensReviewed,
+  })
+
+  const rootRecipeId = updated.parentRecipeId ?? updated.id
+  return {
+    ok: true as const,
+    id: updated.id,
+    rootRecipeId,
+    url: updated.parentRecipeId
+      ? `/recipes/${rootRecipeId}?remix=${updated.id}`
+      : `/recipes/${updated.id}`,
+    historyUrl: `/recipes/${updated.id}/history`,
+    title: updated.title,
+    remixLabel: updated.remixLabel,
+    updatedBy: updated.updatedBy,
+    changedFields,
+    changeSummary: args.changeSummary ?? null,
+  }
+}
+
+export function executeAddComment(
+  args: z.infer<typeof AddCommentInputSchema>,
+  ctx: SharedToolContext,
+) {
+  const recipe = getRecipeById(args.recipeId)
+  if (!recipe || recipe.deletedAt) {
+    return {
+      ok: false as const,
+      error: `Recipe "${args.recipeId}" was not found.`,
+    }
+  }
+
+  const saved = createComment({
+    recipeId: recipe.id,
+    authorName: ctx.authorName,
+    body: args.body,
+  })
+
+  const rootRecipeId = recipe.parentRecipeId ?? recipe.id
+  return {
+    ok: true as const,
+    id: saved.id,
+    recipeId: saved.recipeId,
+    url: recipe.parentRecipeId
+      ? `/recipes/${rootRecipeId}?remix=${recipe.id}`
+      : `/recipes/${recipe.id}`,
+    authorName: saved.authorName,
+    body: saved.body,
+    createdAt: saved.createdAt,
+  }
+}
+
+export const MCP_WRITE_TOOLS = {
+  create_recipe: {
+    title: 'Create Recipe',
+    description:
+      'Create a new food or drink recipe in the family recipe book. Provide structured 1x base ingredients, steps, tags, and canonical allergen keys.',
+    inputSchema: CreateRecipeInputSchema,
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+    execute: async (args: z.infer<typeof CreateRecipeInputSchema>, ctx: SharedToolContext) =>
+      executeCreateRecipe(args, ctx),
+  },
+  create_remix: {
+    title: 'Create Recipe Remix',
+    description:
+      'Add a new 1-level remix variation tab to an existing recipe (preserving the original untouched). Requires parentRecipeId, remixLabel, and remixNote; omitted fields inherit from the parent recipe.',
+    inputSchema: CreateRemixInputSchema,
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+    execute: async (args: z.infer<typeof CreateRemixInputSchema>, ctx: SharedToolContext) =>
+      executeCreateRemix(args, ctx),
+  },
+  update_recipe: {
+    title: 'Update Recipe',
+    description:
+      'Update an existing recipe or remix tab in place. Untouched fields are preserved and a full pre-edit revision snapshot is automatically saved to history for one-click restore.',
+    inputSchema: UpdateRecipeInputSchema,
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+    execute: async (args: z.infer<typeof UpdateRecipeInputSchema>, ctx: SharedToolContext) =>
+      executeUpdateRecipe(args, ctx),
+  },
+  add_comment: {
+    title: 'Add Cooking Note / Comment',
+    description:
+      'Post a family cooking note, tweak, or "I Made This" comment on a recipe or remix.',
+    inputSchema: AddCommentInputSchema,
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+    execute: async (args: z.infer<typeof AddCommentInputSchema>, ctx: SharedToolContext) =>
+      executeAddComment(args, ctx),
   },
 } as const

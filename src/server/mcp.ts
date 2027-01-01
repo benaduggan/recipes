@@ -4,7 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { getMcpApiKey } from './env'
 import { resolveAuthorName, resolveUserKey } from './identity'
 import { getUserProfile } from './recipes'
-import { SHARED_KITCHEN_TOOLS, type SharedToolContext } from './tools'
+import { MCP_WRITE_TOOLS, SHARED_KITCHEN_TOOLS, type SharedToolContext } from './tools'
 
 export type McpAuthResult =
   | { ok: true }
@@ -140,6 +140,50 @@ export function createRecipesMcpServer(ctx: SharedToolContext): McpServer {
       annotations: SHARED_KITCHEN_TOOLS.submit_feedback.annotations,
     },
     async (args) => toToolTextResult(await SHARED_KITCHEN_TOOLS.submit_feedback.execute(args, ctx)),
+  )
+
+  server.registerTool(
+    'create_recipe',
+    {
+      title: MCP_WRITE_TOOLS.create_recipe.title,
+      description: MCP_WRITE_TOOLS.create_recipe.description,
+      inputSchema: MCP_WRITE_TOOLS.create_recipe.inputSchema,
+      annotations: MCP_WRITE_TOOLS.create_recipe.annotations,
+    },
+    async (args) => toToolTextResult(await MCP_WRITE_TOOLS.create_recipe.execute(args, ctx)),
+  )
+
+  server.registerTool(
+    'create_remix',
+    {
+      title: MCP_WRITE_TOOLS.create_remix.title,
+      description: MCP_WRITE_TOOLS.create_remix.description,
+      inputSchema: MCP_WRITE_TOOLS.create_remix.inputSchema,
+      annotations: MCP_WRITE_TOOLS.create_remix.annotations,
+    },
+    async (args) => toToolTextResult(await MCP_WRITE_TOOLS.create_remix.execute(args, ctx)),
+  )
+
+  server.registerTool(
+    'update_recipe',
+    {
+      title: MCP_WRITE_TOOLS.update_recipe.title,
+      description: MCP_WRITE_TOOLS.update_recipe.description,
+      inputSchema: MCP_WRITE_TOOLS.update_recipe.inputSchema,
+      annotations: MCP_WRITE_TOOLS.update_recipe.annotations,
+    },
+    async (args) => toToolTextResult(await MCP_WRITE_TOOLS.update_recipe.execute(args, ctx)),
+  )
+
+  server.registerTool(
+    'add_comment',
+    {
+      title: MCP_WRITE_TOOLS.add_comment.title,
+      description: MCP_WRITE_TOOLS.add_comment.description,
+      inputSchema: MCP_WRITE_TOOLS.add_comment.inputSchema,
+      annotations: MCP_WRITE_TOOLS.add_comment.annotations,
+    },
+    async (args) => toToolTextResult(await MCP_WRITE_TOOLS.add_comment.execute(args, ctx)),
   )
 
   return server

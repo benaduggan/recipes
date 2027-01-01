@@ -8,7 +8,9 @@ import { handleMcpHttpRequest } from '@/server/mcp'
 import {
   createRecipe,
   deleteFeedback,
+  getRecipeById,
   listFeedback,
+  listRecipeRevisions,
   upsertUserProfile,
 } from '@/server/recipes'
 
@@ -126,7 +128,7 @@ describe('Streamable HTTP MCP server (/api/mcp)', () => {
     expect(getRes.headers.get('allow')).toBe('POST')
   })
 
-  it('handles initialize and lists all 5 shared kitchen tools', async () => {
+  it('handles initialize and lists all 9 MCP tools with read/write annotations', async () => {
     const initRes = await handleMcpHttpRequest(
       makeMcpRequest({
         jsonrpc: '2.0',
@@ -154,16 +156,35 @@ describe('Streamable HTTP MCP server (/api/mcp)', () => {
     )
     expect(listRes.status).toBe(200)
     const listJson = (await listRes.json()) as {
-      result?: { tools: Array<{ name: string }> }
+      result?: {
+        tools: Array<{
+          name: string
+          annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }
+        }>
+      }
     }
-    const toolNames = listJson.result?.tools.map((t) => t.name).sort()
+    const tools = listJson.result?.tools ?? []
+    const toolNames = tools.map((t) => t.name).sort()
     expect(toolNames).toEqual([
+      'add_comment',
       'check_allergens_and_swaps',
       'convert_measurement',
+      'create_recipe',
+      'create_remix',
       'get_recipe',
       'search_recipes',
       'submit_feedback',
+      'update_recipe',
     ])
+
+    const byName = Object.fromEntries(tools.map((t) => [t.name, t]))
+    expect(byName.search_recipes.annotations?.readOnlyHint).toBe(true)
+    expect(byName.create_recipe.annotations?.readOnlyHint).toBe(false)
+    expect(byName.create_recipe.annotations?.destructiveHint).toBe(false)
+    expect(byName.create_remix.annotations?.readOnlyHint).toBe(false)
+    expect(byName.update_recipe.annotations?.readOnlyHint).toBe(false)
+    expect(byName.update_recipe.annotations?.destructiveHint).toBe(true)
+    expect(byName.add_comment.annotations?.readOnlyHint).toBe(false)
   })
 
   it('executes search_recipes, get_recipe, convert_measurement, check_allergens_and_swaps, and submit_feedback', async () => {
@@ -223,5 +244,127 @@ describe('Streamable HTTP MCP server (/api/mcp)', () => {
     expect(saved?.submittedBy).toBe('Alex')
 
     deleteFeedback(fb.id)
+  })
+
+  it('executes create_recipe, create_remix, update_recipe (with revision snapshot), and add_comment', async () => {
+    // create_recipe
+    const created = (await callMcpTool(
+      'create_recipe',
+      {
+        title: 'Quick Garlic Butter Pasta',
+        recipeType: 'food',
+        description: 'Fast weeknight pasta with browned garlic butter.',
+        servings: 4,
+        servingsUnit: 'servings',
+        prepTimeMin: 5,
+        cookTimeMin: 15,
+        ingredients: [
+          { quantity: 1, unit: 'lb', name: 'spaghetti' },
+          { quantity: 4, unit: 'tbsp', name: 'butter', note: 'unsalted' },
+          { quantity: 4, name: 'garlic cloves', note: 'thinly sliced' },
+        ],
+        steps: [
+          { body: 'Boil spaghetti in salted water until al dente.' },
+          { body: 'Sauté garlic in butter until fragrant, then toss with pasta.' },
+        ],
+        tags: ['weeknight', 'pasta'],
+        allergens: ['wheat', 'gluten', 'dairy'],
+      },
+      { 'X-MCP-User': 'Ben' },
+    )) as {
+      ok: boolean
+      id: string
+      url: string
+      createdBy: string
+      ingredientCount: number
+      stepCount: number
+    }
+    expect(created.ok).toBe(true)
+    expect(created.url).toBe(`/recipes/${created.id}`)
+    expect(created.createdBy).toBe('Ben')
+    expect(created.ingredientCount).toBe(3)
+    expect(created.stepCount).toBe(2)
+
+    // update_recipe preserves untouched fields and records a revision snapshot
+    const updated = (await callMcpTool(
+      'update_recipe',
+      {
+        recipeId: created.id,
+        changeSummary: 'Add lemon zest note and bump cook time',
+        cookTimeMin: 18,
+        notes: 'Finish with fresh lemon zest and cracked black pepper.',
+      },
+      { 'X-MCP-User': 'Ben' },
+    )) as {
+      ok: boolean
+      id: string
+      historyUrl: string
+      changedFields: string[]
+      changeSummary: string
+    }
+    expect(updated.ok).toBe(true)
+    expect(updated.historyUrl).toBe(`/recipes/${created.id}/history`)
+    expect(updated.changedFields).toEqual(['notes', 'cookTimeMin'])
+    expect(updated.changeSummary).toBe('Add lemon zest note and bump cook time')
+
+    const reloaded = getRecipeById(created.id)
+    expect(reloaded?.cookTimeMin).toBe(18)
+    expect(reloaded?.notes).toContain('lemon zest')
+    expect(reloaded?.ingredients).toHaveLength(3)
+    expect(listRecipeRevisions(created.id).length).toBeGreaterThanOrEqual(1)
+
+    // create_remix attaches to root recipe and inherits omitted fields
+    const remix = (await callMcpTool(
+      'create_remix',
+      {
+        parentRecipeId: created.id,
+        remixLabel: 'Spicy Chili Crisp',
+        remixNote: 'Swirls in chili crisp at the end for heat and crunch.',
+        notes: 'Top with 2 tbsp chili crisp right before serving.',
+      },
+      { 'X-MCP-User': 'Alex' },
+    )) as {
+      ok: boolean
+      id: string
+      rootRecipeId: string
+      url: string
+      remixLabel: string
+      createdBy: string
+      ingredientCount: number
+    }
+    expect(remix.ok).toBe(true)
+    expect(remix.rootRecipeId).toBe(created.id)
+    expect(remix.url).toBe(`/recipes/${created.id}?remix=${remix.id}`)
+    expect(remix.remixLabel).toBe('Spicy Chili Crisp')
+    expect(remix.createdBy).toBe('Alex')
+    expect(remix.ingredientCount).toBe(3)
+
+    // add_comment on the remix
+    const comment = (await callMcpTool(
+      'add_comment',
+      {
+        recipeId: remix.id,
+        body: 'Made this tonight — extra garlic was a huge hit!',
+      },
+      { 'X-MCP-User': 'Alex' },
+    )) as {
+      ok: boolean
+      id: string
+      recipeId: string
+      authorName: string
+      url: string
+    }
+    expect(comment.ok).toBe(true)
+    expect(comment.recipeId).toBe(remix.id)
+    expect(comment.authorName).toBe('Alex')
+    expect(comment.url).toBe(`/recipes/${created.id}?remix=${remix.id}`)
+
+    // Non-existent recipe returns ok: false cleanly
+    const missing = (await callMcpTool('update_recipe', {
+      recipeId: 'does-not-exist',
+      title: 'Nope',
+    })) as { ok: boolean; error: string }
+    expect(missing.ok).toBe(false)
+    expect(missing.error).toContain('was not found')
   })
 })

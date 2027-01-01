@@ -76,12 +76,15 @@ async function callMcpTool(
 describe('Streamable HTTP MCP server (/api/mcp)', () => {
   let tmpDir: string
   let prevMcpKey: string | undefined
+  let prevPublicBaseUrl: string | undefined
 
   beforeAll(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'recipes-mcp-test-'))
     process.env.DATA_DIR = tmpDir
     prevMcpKey = process.env.MCP_API_KEY
+    prevPublicBaseUrl = process.env.PUBLIC_BASE_URL
     process.env.MCP_API_KEY = TEST_MCP_KEY
+    delete process.env.PUBLIC_BASE_URL
     closeDbForTests()
     for (const sample of SAMPLE_RECIPES) {
       createRecipe(sample)
@@ -93,6 +96,11 @@ describe('Streamable HTTP MCP server (/api/mcp)', () => {
       delete process.env.MCP_API_KEY
     } else {
       process.env.MCP_API_KEY = prevMcpKey
+    }
+    if (prevPublicBaseUrl === undefined) {
+      delete process.env.PUBLIC_BASE_URL
+    } else {
+      process.env.PUBLIC_BASE_URL = prevPublicBaseUrl
     }
     closeDbForTests()
     fs.rmSync(tmpDir, { recursive: true, force: true })
@@ -128,7 +136,7 @@ describe('Streamable HTTP MCP server (/api/mcp)', () => {
     expect(getRes.headers.get('allow')).toBe('POST')
   })
 
-  it('handles initialize and lists all 9 MCP tools with read/write annotations', async () => {
+  it('handles initialize with kitchen instructions and lists all 10 MCP tools with annotations', async () => {
     const initRes = await handleMcpHttpRequest(
       makeMcpRequest({
         jsonrpc: '2.0',
@@ -143,9 +151,13 @@ describe('Streamable HTTP MCP server (/api/mcp)', () => {
     )
     expect(initRes.status).toBe(200)
     const initJson = (await initRes.json()) as {
-      result?: { serverInfo?: { name: string } }
+      result?: { serverInfo?: { name: string }; instructions?: string }
     }
     expect(initJson.result?.serverInfo?.name).toBe('friends-family-recipes')
+    expect(initJson.result?.instructions).toContain('Friends & Family Recipe Book')
+    expect(initJson.result?.instructions).toContain('fl oz')
+    expect(initJson.result?.instructions).toContain('create_remix')
+    expect(initJson.result?.instructions).toContain('cocktail')
 
     const listRes = await handleMcpHttpRequest(
       makeMcpRequest({
@@ -171,6 +183,7 @@ describe('Streamable HTTP MCP server (/api/mcp)', () => {
       'convert_measurement',
       'create_recipe',
       'create_remix',
+      'get_kitchen_context',
       'get_recipe',
       'search_recipes',
       'submit_feedback',
@@ -178,6 +191,7 @@ describe('Streamable HTTP MCP server (/api/mcp)', () => {
     ])
 
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]))
+    expect(byName.get_kitchen_context.annotations?.readOnlyHint).toBe(true)
     expect(byName.search_recipes.annotations?.readOnlyHint).toBe(true)
     expect(byName.create_recipe.annotations?.readOnlyHint).toBe(false)
     expect(byName.create_recipe.annotations?.destructiveHint).toBe(false)
@@ -366,5 +380,33 @@ describe('Streamable HTTP MCP server (/api/mcp)', () => {
     })) as { ok: boolean; error: string }
     expect(missing.ok).toBe(false)
     expect(missing.error).toContain('was not found')
+  })
+
+  it('returns kitchen context and formats absolute URLs when PUBLIC_BASE_URL is configured', async () => {
+    process.env.PUBLIC_BASE_URL = 'https://recipes.example.com/'
+    try {
+      const ctx = (await callMcpTool('get_kitchen_context', {}, { 'X-MCP-User': 'Alex' })) as {
+        authorName: string
+        publicBaseUrl: string | null
+        defaultAltitudeFt: number
+        dietaryRestrictions: { avoidAllergens: string[]; dietaryNotes: string | null }
+        library: { totalRecipes: number; tags: string[] }
+      }
+      expect(ctx.authorName).toBe('Alex')
+      expect(ctx.publicBaseUrl).toBe('https://recipes.example.com')
+      expect(ctx.defaultAltitudeFt).toBeGreaterThan(0)
+      expect(ctx.dietaryRestrictions.avoidAllergens).toEqual(['dairy'])
+      expect(ctx.library.tags).toContain('cocktail')
+
+      const search = (await callMcpTool('search_recipes', {
+        query: 'whiskey',
+        recipeType: 'drink',
+      })) as { recipes: Array<{ id: string; url: string }> }
+      expect(search.recipes[0].url).toBe(
+        `https://recipes.example.com/recipes/${search.recipes[0].id}`,
+      )
+    } finally {
+      delete process.env.PUBLIC_BASE_URL
+    }
   })
 })

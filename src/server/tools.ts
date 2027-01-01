@@ -12,6 +12,8 @@ import {
   createComment,
   createFeedback,
   createRecipe,
+  getAppSettings,
+  getLibrarySnapshotForAi,
   getRecipeById,
   getRecipeFamilyBundle,
   listRecipes,
@@ -23,10 +25,17 @@ export interface SharedToolContext {
   pageContext?: LivePageContext | null
   currentPath?: string | null
   pageContextLabel?: string
+  publicBaseUrl?: string
   dietaryRestrictions?: {
     avoidAllergens: AllergenKey[]
     dietaryNotes: string | null
   }
+}
+
+export function formatAppUrl(relativePath: string, publicBaseUrl?: string): string {
+  const base = (publicBaseUrl || '').trim().replace(/\/+$/, '')
+  if (!base) return relativePath
+  return `${base}${relativePath.startsWith('/') ? relativePath : `/${relativePath}`}`
 }
 
 export function describePageContextForLog(
@@ -149,7 +158,10 @@ export const SubmitFeedbackInputSchema = z.object({
     ),
 })
 
-export function executeSearchRecipes(args: z.infer<typeof SearchRecipesInputSchema>) {
+export function executeSearchRecipes(
+  args: z.infer<typeof SearchRecipesInputSchema>,
+  ctx?: SharedToolContext,
+) {
   const { query, recipeType, tags, excludeAllergens, limit } = args
   const matches = listRecipes({
     q: query || undefined,
@@ -162,7 +174,7 @@ export function executeSearchRecipes(args: z.infer<typeof SearchRecipesInputSche
     totalMatches: matches.length,
     recipes: matches.slice(0, limit ?? 10).map((r) => ({
       id: r.id,
-      url: `/recipes/${r.id}`,
+      url: formatAppUrl(`/recipes/${r.id}`, ctx?.publicBaseUrl),
       title: r.title,
       recipeType: r.recipeType,
       description: r.description,
@@ -179,7 +191,10 @@ export function executeSearchRecipes(args: z.infer<typeof SearchRecipesInputSche
   }
 }
 
-export function executeGetRecipe(args: z.infer<typeof GetRecipeInputSchema>) {
+export function executeGetRecipe(
+  args: z.infer<typeof GetRecipeInputSchema>,
+  ctx?: SharedToolContext,
+) {
   const { recipeId, remixId } = args
   const bundle = getRecipeFamilyBundle(recipeId, remixId)
   if (!bundle) {
@@ -187,14 +202,15 @@ export function executeGetRecipe(args: z.infer<typeof GetRecipeInputSchema>) {
   }
 
   const r = bundle.activeRecipe
+  const relativeUrl =
+    r.id === bundle.rootRecipe.id
+      ? `/recipes/${bundle.rootRecipe.id}`
+      : `/recipes/${bundle.rootRecipe.id}?remix=${r.id}`
   return {
     found: true as const,
     id: r.id,
     rootRecipeId: bundle.rootRecipe.id,
-    url:
-      r.id === bundle.rootRecipe.id
-        ? `/recipes/${bundle.rootRecipe.id}`
-        : `/recipes/${bundle.rootRecipe.id}?remix=${r.id}`,
+    url: formatAppUrl(relativeUrl, ctx?.publicBaseUrl),
     title: r.title,
     recipeType: r.recipeType,
     remixLabel: r.remixLabel,
@@ -324,8 +340,8 @@ export const SHARED_KITCHEN_TOOLS = {
       idempotentHint: true,
       openWorldHint: false,
     },
-    execute: async (args: z.infer<typeof SearchRecipesInputSchema>) =>
-      executeSearchRecipes(args),
+    execute: async (args: z.infer<typeof SearchRecipesInputSchema>, ctx?: SharedToolContext) =>
+      executeSearchRecipes(args, ctx),
   },
   get_recipe: {
     title: 'Get Recipe',
@@ -338,7 +354,8 @@ export const SHARED_KITCHEN_TOOLS = {
       idempotentHint: true,
       openWorldHint: false,
     },
-    execute: async (args: z.infer<typeof GetRecipeInputSchema>) => executeGetRecipe(args),
+    execute: async (args: z.infer<typeof GetRecipeInputSchema>, ctx?: SharedToolContext) =>
+      executeGetRecipe(args, ctx),
   },
   check_allergens_and_swaps: {
     title: 'Check Allergens & Swaps',
@@ -657,7 +674,7 @@ export function executeCreateRecipe(
   return {
     ok: true as const,
     id: created.id,
-    url: `/recipes/${created.id}`,
+    url: formatAppUrl(`/recipes/${created.id}`, ctx.publicBaseUrl),
     title: created.title,
     recipeType: created.recipeType,
     createdBy: created.createdBy,
@@ -739,7 +756,7 @@ export function executeCreateRemix(
     ok: true as const,
     id: created.id,
     rootRecipeId,
-    url: `/recipes/${rootRecipeId}?remix=${created.id}`,
+    url: formatAppUrl(`/recipes/${rootRecipeId}?remix=${created.id}`, ctx.publicBaseUrl),
     title: created.title,
     remixLabel: created.remixLabel,
     remixNote: created.remixNote,
@@ -822,14 +839,15 @@ export function executeUpdateRecipe(
   })
 
   const rootRecipeId = updated.parentRecipeId ?? updated.id
+  const relativeUrl = updated.parentRecipeId
+    ? `/recipes/${rootRecipeId}?remix=${updated.id}`
+    : `/recipes/${updated.id}`
   return {
     ok: true as const,
     id: updated.id,
     rootRecipeId,
-    url: updated.parentRecipeId
-      ? `/recipes/${rootRecipeId}?remix=${updated.id}`
-      : `/recipes/${updated.id}`,
-    historyUrl: `/recipes/${updated.id}/history`,
+    url: formatAppUrl(relativeUrl, ctx.publicBaseUrl),
+    historyUrl: formatAppUrl(`/recipes/${updated.id}/history`, ctx.publicBaseUrl),
     title: updated.title,
     remixLabel: updated.remixLabel,
     updatedBy: updated.updatedBy,
@@ -857,24 +875,60 @@ export function executeAddComment(
   })
 
   const rootRecipeId = recipe.parentRecipeId ?? recipe.id
+  const relativeUrl = recipe.parentRecipeId
+    ? `/recipes/${rootRecipeId}?remix=${recipe.id}`
+    : `/recipes/${recipe.id}`
   return {
     ok: true as const,
     id: saved.id,
     recipeId: saved.recipeId,
-    url: recipe.parentRecipeId
-      ? `/recipes/${rootRecipeId}?remix=${recipe.id}`
-      : `/recipes/${recipe.id}`,
+    url: formatAppUrl(relativeUrl, ctx.publicBaseUrl),
     authorName: saved.authorName,
     body: saved.body,
     createdAt: saved.createdAt,
   }
 }
 
+export const GetKitchenContextInputSchema = z.object({})
+
+export function executeGetKitchenContext(ctx: SharedToolContext) {
+  const settings = getAppSettings()
+  const library = getLibrarySnapshotForAi()
+  return {
+    authorName: ctx.authorName,
+    publicBaseUrl: ctx.publicBaseUrl ?? null,
+    defaultAltitudeFt: settings.defaultAltitudeFt,
+    altitudeDefaultOn: settings.altitudeDefaultOn,
+    dietaryRestrictions: ctx.dietaryRestrictions ?? {
+      avoidAllergens: [],
+      dietaryNotes: null,
+    },
+    library,
+  }
+}
+
+export const MCP_CONTEXT_TOOLS = {
+  get_kitchen_context: {
+    title: 'Get Kitchen Context',
+    description:
+      'Return the family recipe book overview (recipe counts, existing lowercase hyphenated tags to reuse), home elevation for high-altitude baking, and the active user dietary profile.',
+    inputSchema: GetKitchenContextInputSchema,
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    execute: async (_args: z.infer<typeof GetKitchenContextInputSchema>, ctx: SharedToolContext) =>
+      executeGetKitchenContext(ctx),
+  },
+} as const
+
 export const MCP_WRITE_TOOLS = {
   create_recipe: {
     title: 'Create Recipe',
     description:
-      'Create a new food or drink recipe in the family recipe book. Provide structured 1x base ingredients, steps, tags, and canonical allergen keys.',
+      'Create a new food or drink recipe in the family recipe book. Store 1x base quantities (the app scales live), populate weightGrams for volume/weight ingredients (omit for count items like eggs/cans), reuse existing lowercase hyphenated tags from get_kitchen_context, include hidden allergens (e.g. butter->dairy, soy sauce->wheat/gluten/soy), and for drinks use recipeType="drink", unit="fl oz" (never bare "oz"), glassware/tools in panSize, and altitudeEnabled=false.',
     inputSchema: CreateRecipeInputSchema,
     annotations: {
       readOnlyHint: false,
@@ -888,7 +942,7 @@ export const MCP_WRITE_TOOLS = {
   create_remix: {
     title: 'Create Recipe Remix',
     description:
-      'Add a new 1-level remix variation tab to an existing recipe (preserving the original untouched). Requires parentRecipeId, remixLabel, and remixNote; omitted fields inherit from the parent recipe.',
+      'Add a new 1-level remix variation tab to an existing recipe (e.g. "Dairy-Free", "Brown Butter", "Spicy") while preserving the original untouched. Prefer this over update_recipe for distinct variations. Call get_recipe first if modifying ingredients or steps; omitted fields inherit from the parent recipe.',
     inputSchema: CreateRemixInputSchema,
     annotations: {
       readOnlyHint: false,
@@ -902,7 +956,7 @@ export const MCP_WRITE_TOOLS = {
   update_recipe: {
     title: 'Update Recipe',
     description:
-      'Update an existing recipe or remix tab in place. Untouched fields are preserved and a full pre-edit revision snapshot is automatically saved to history for one-click restore.',
+      'Update an existing recipe or remix tab in place (for fixes, allergen tags, or improvements—use create_remix for distinct variations). Always call get_recipe first before replacing ingredients or steps, include ONLY changed fields plus a clear changeSummary for user approval, and note that a full pre-edit revision snapshot is automatically saved to history.',
     inputSchema: UpdateRecipeInputSchema,
     annotations: {
       readOnlyHint: false,
@@ -916,7 +970,7 @@ export const MCP_WRITE_TOOLS = {
   add_comment: {
     title: 'Add Cooking Note / Comment',
     description:
-      'Post a family cooking note, tweak, or "I Made This" comment on a recipe or remix.',
+      'Post a family cooking note, tweak, or "I Made This" comment on a recipe or remix without modifying the recipe itself.',
     inputSchema: AddCommentInputSchema,
     annotations: {
       readOnlyHint: false,

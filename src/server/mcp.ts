@@ -1,10 +1,16 @@
 import crypto from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
-import { getMcpApiKey } from './env'
+import { getAllergenShortLabel, normalizeAllergens } from '@/lib/allergens'
+import { getMcpApiKey, getPublicBaseUrl } from './env'
 import { resolveAuthorName, resolveUserKey } from './identity'
-import { getUserProfile } from './recipes'
-import { MCP_WRITE_TOOLS, SHARED_KITCHEN_TOOLS, type SharedToolContext } from './tools'
+import { getAppSettings, getLibrarySnapshotForAi, getUserProfile } from './recipes'
+import {
+  MCP_CONTEXT_TOOLS,
+  MCP_WRITE_TOOLS,
+  SHARED_KITCHEN_TOOLS,
+  type SharedToolContext,
+} from './tools'
 
 export type McpAuthResult =
   | { ok: true }
@@ -59,6 +65,7 @@ export function resolveMcpToolContext(headers: Headers): SharedToolContext {
     pageContext: null,
     currentPath: '/api/mcp',
     pageContextLabel: 'MCP (/api/mcp)',
+    publicBaseUrl: getPublicBaseUrl() || undefined,
     dietaryRestrictions:
       serverProfile.updatedAt !== null
         ? {
@@ -67,6 +74,46 @@ export function resolveMcpToolContext(headers: Headers): SharedToolContext {
           }
         : undefined,
   }
+}
+
+export function buildMcpServerInstructions(ctx: SharedToolContext): string {
+  const settings = getAppSettings()
+  const library = getLibrarySnapshotForAi()
+  const avoidList = normalizeAllergens(ctx.dietaryRestrictions?.avoidAllergens ?? [])
+  const dietaryNotes = ctx.dietaryRestrictions?.dietaryNotes?.trim() || null
+  const dietaryLine =
+    avoidList.length > 0 || dietaryNotes
+      ? [
+          avoidList.length > 0 ? `Avoid: ${avoidList.map(getAllergenShortLabel).join(', ')}` : null,
+          dietaryNotes ? `Notes: "${dietaryNotes}"` : null,
+        ]
+          .filter(Boolean)
+          .join(' | ')
+      : '(none set)'
+
+  return `This MCP server connects to a private Friends & Family Recipe Book ("Recipes") supporting food and drink/cocktail recipes, live batch scaling, weight/volume switching, 1-level recipe remixes, high-altitude adjustments, allergen auditing, and family cooking notes.
+
+LIVE KITCHEN CONTEXT:
+- Active user: ${ctx.authorName}
+- User dietary profile: ${dietaryLine}
+- Home elevation: ${settings.defaultAltitudeFt.toLocaleString()} ft (High-Altitude mode defaults ${settings.altitudeDefaultOn ? 'ON' : 'OFF'})
+- Library: ${library.totalRecipes} recipes (${library.foodCount} food, ${library.drinkCount} drinks, ${library.remixCount} saved remixes)
+- Existing tags (prefer reusing these): ${library.tags.length > 0 ? library.tags.join(', ') : '(none yet)'}${ctx.publicBaseUrl ? `\n- App URL: ${ctx.publicBaseUrl} (link recipes using the \`url\` returned by tools)` : ''}
+
+WORKFLOW & TOOL CHOICE:
+- Always call \`search_recipes\` before claiming the book does or doesn't have a recipe, and respect the user's dietary profile (pass \`excludeAllergens\` when appropriate).
+- Use \`get_kitchen_context\` if you need to refresh existing tags, home elevation, or the user's dietary profile mid-conversation.
+- Use \`update_recipe\` for fixes, allergen tags, or improvements to an existing recipe/remix. Always call \`get_recipe\` first before replacing \`ingredients\` or \`steps\`, pass ONLY changed fields plus a clear \`changeSummary\` for user approval (a pre-edit revision snapshot is saved automatically).
+- Use \`create_remix\` for distinct variations (e.g. "Dairy-Free", "Brown Butter", "Spicy Rye Twist") so the original recipe stays untouched.
+- Use \`add_comment\` for cooking notes, tweaks, or "I Made This" reports without altering the recipe.
+- Use \`submit_feedback\` only for app bug reports, feature requests, UX suggestions, or recipe requests to add later—not for normal recipe Q&A.
+
+DATA CONVENTIONS (for create_recipe / create_remix / update_recipe):
+- Ingredients: Store 1x base quantities (the app scales live). Populate \`weightGrams\` (1x base weight in grams) for volume/weight ingredients when helpful; omit/null for count items like eggs or cans.
+- Drinks: Set \`recipeType: "drink"\`, ALWAYS use \`"fl oz"\` (not bare \`"oz"\`) for liquid ounces, put glassware & bar tools in \`panSize\`, set \`ovenTempF: null\` and \`altitudeEnabled: false\`, and put spirit swaps/riffs in \`notes\`.
+- Tags: Use 3-6 concise lowercase hyphenated tags, strongly preferring existing tags listed above.
+- Allergens: Use only canonical keys (\`peanuts\`, \`tree-nuts\`, \`dairy\`, \`eggs\`, \`wheat\`, \`gluten\`, \`soy\`, \`fish\`, \`shellfish\`, \`sesame\`, \`chicken\`), including hidden sources (butter/cream/cheese -> dairy; soy sauce -> wheat, gluten, soy; Worcestershire -> fish; oyster sauce -> shellfish; tahini -> sesame; chicken broth/stock -> chicken).
+- High Altitude: Set \`altitudeEnabled: true\` with adjustments for ${settings.defaultAltitudeFt.toLocaleString()} ft only on baking, leavened, custard, or altitude-sensitive food recipes.`
 }
 
 function toToolTextResult(data: unknown) {
@@ -81,10 +128,26 @@ function toToolTextResult(data: unknown) {
 }
 
 export function createRecipesMcpServer(ctx: SharedToolContext): McpServer {
-  const server = new McpServer({
-    name: 'friends-family-recipes',
-    version: '1.0.0',
-  })
+  const server = new McpServer(
+    {
+      name: 'friends-family-recipes',
+      version: '1.0.0',
+    },
+    {
+      instructions: buildMcpServerInstructions(ctx),
+    },
+  )
+
+  server.registerTool(
+    'get_kitchen_context',
+    {
+      title: MCP_CONTEXT_TOOLS.get_kitchen_context.title,
+      description: MCP_CONTEXT_TOOLS.get_kitchen_context.description,
+      inputSchema: MCP_CONTEXT_TOOLS.get_kitchen_context.inputSchema,
+      annotations: MCP_CONTEXT_TOOLS.get_kitchen_context.annotations,
+    },
+    async (args) => toToolTextResult(await MCP_CONTEXT_TOOLS.get_kitchen_context.execute(args, ctx)),
+  )
 
   server.registerTool(
     'search_recipes',
@@ -94,7 +157,7 @@ export function createRecipesMcpServer(ctx: SharedToolContext): McpServer {
       inputSchema: SHARED_KITCHEN_TOOLS.search_recipes.inputSchema,
       annotations: SHARED_KITCHEN_TOOLS.search_recipes.annotations,
     },
-    async (args) => toToolTextResult(await SHARED_KITCHEN_TOOLS.search_recipes.execute(args)),
+    async (args) => toToolTextResult(await SHARED_KITCHEN_TOOLS.search_recipes.execute(args, ctx)),
   )
 
   server.registerTool(
@@ -105,7 +168,7 @@ export function createRecipesMcpServer(ctx: SharedToolContext): McpServer {
       inputSchema: SHARED_KITCHEN_TOOLS.get_recipe.inputSchema,
       annotations: SHARED_KITCHEN_TOOLS.get_recipe.annotations,
     },
-    async (args) => toToolTextResult(await SHARED_KITCHEN_TOOLS.get_recipe.execute(args)),
+    async (args) => toToolTextResult(await SHARED_KITCHEN_TOOLS.get_recipe.execute(args, ctx)),
   )
 
   server.registerTool(
